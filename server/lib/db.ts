@@ -440,6 +440,13 @@ const migrations: string[] = [
   ALTER TABLE requests ADD COLUMN metadata_wait_since TEXT;
   ALTER TABLE requests ADD COLUMN retry_at TEXT;
   `,
+  `
+  -- The Hardcover edition picked for this Audiobookshelf book on the Library page
+  -- (JSON with id, bookId and name). Reading records it on Hardcover.
+  ALTER TABLE library_links ADD COLUMN hc_edition TEXT;
+  -- The edition a Hardcover entry had before Shelfhelp changed it, for undo.
+  ALTER TABLE reading_history ADD COLUMN prev_edition_id INTEGER;
+  `,
 ];
 
 db.exec("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)");

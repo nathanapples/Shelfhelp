@@ -2,6 +2,14 @@
 
 Versions follow [semantic versioning](https://semver.org/). Raising the version in package.json releases it: the build publishes the image, then tags the commit and creates a GitHub release from this file. Each release is a git tag (`v0.2.0`) and a container image tag (`ghcr.io/nathanapples/shelfhelp:0.2.0`, plus `:0.2` for the latest patch of that minor). `:latest` follows `main`.
 
+## 0.36.0 (2026-11-28)
+
+- Library: a book's popup has a new "Edition on Hardcover" choice. It shows which Hardcover edition Reading records for that book and lets you pick another one (audiobook, ebook or print). Automatic is the default.
+- Reading finds the right audiobook edition by ASIN even when Hardcover only has the ASIN as an Audible or Amazon mapping, not in the edition's ASIN field.
+- Reading offers switching a book's Hardcover edition when it's on a print or ebook edition but you listened to the audiobook, or when it isn't the edition you picked on the Library page. Like other changes, you review it first, and it can be undone.
+- Reading no longer records an audiobook edition for books you read as ebooks in Audiobookshelf.
+- Requests: when you pick an edition, Shelfhelp also uses ASINs from Hardcover's mappings to find it in Chaptarr.
+
 ## 0.35.1 (2026-11-11)
 
 - Audiobookshelf's Match list only shows the cover, title, year, author, series (and narrator and length for audiobooks), so many editions looked exactly the same there. The metadata providers now leave out matches that would look identical to one already in the list (keeping the most read one), show up to 4 per book, and include up to 6 different books, so other matching books show up too.

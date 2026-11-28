@@ -16,7 +16,7 @@ Although this is publicly listed, this is for my personal use. Given that this i
 
 ![A book](docs/screenshots/book.webp)
 
-**Reading sync.** Your Audiobookshelf listening progress goes to Hardcover: started books become Currently Reading, finished ones become Read with their dates. Nothing is sent until you review it (or turn on sending automatically), and anything sent can be undone.
+**Reading sync.** Your Audiobookshelf listening progress goes to Hardcover: started books become Currently Reading, finished ones become Read with their dates, recorded on the audiobook edition. Nothing is sent until you review it (or turn on sending automatically), and anything sent can be undone.
 
 ![Reading](docs/screenshots/reading.webp)
 

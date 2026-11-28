@@ -12,7 +12,7 @@
 import { UserBookStatus, type LibraryListItem } from "@hardcover/sdk";
 import { Abs, type AbsProgress } from "./abs.js";
 import { db, json, tx } from "./db.js";
-import { authorsOf, hardcover, searchBooks } from "./hardcover.js";
+import { asinMappings, authorsOf, bookEditions, editionAsins, editionName, hardcover, searchBooks } from "./hardcover.js";
 import { getItems, refreshLibrary, relookupItem } from "./library.js";
 import { judge, scoreCandidate, type HcBook } from "./matcher.js";
 import { normalizeAsin, seriesNumber } from "./normalize.js";
@@ -496,8 +496,10 @@ export function view(c: HcBookView): HcBookView {
 type Entry = LibraryListItem;
 
 export interface Plan {
-  kind: "add" | "status" | "progress" | "dates" | "skip" | "none" | "held";
+  kind: "add" | "status" | "progress" | "dates" | "edition" | "skip" | "none" | "held";
   status?: number;
+  /** The edition to switch the Hardcover entry to. */
+  editionId?: number;
   description: string;
   /** Reading dates to set on an existing Hardcover read. */
   dates?: { readId: number; startedAt?: string; finishedAt?: string; before: { startedAt: string | null; finishedAt: string | null } };
@@ -542,7 +544,24 @@ export function planFor(
   r: ReadingRow,
   entry: Entry | undefined,
   rule: Rules = { minProgress: 5, addNew: true },
+  edition?: EditionPick,
 ): Plan {
+  return withEdition(basePlan(r, entry, rule), entry, edition);
+}
+
+/**
+ * Adds switching the Hardcover entry to another edition (the one picked on the
+ * Library page, or the audiobook edition when Hardcover has a print or ebook
+ * edition for something you listened to). Never on held books or Did Not Finish.
+ */
+function withEdition(p: Plan, entry: Entry | undefined, edition: EditionPick | undefined): Plan {
+  if (!edition || !entry || entry.editionId === edition.id) return p;
+  if (p.kind === "held" || p.kind === "add" || p.description === DNF_NOTE) return p;
+  if (p.kind === "skip" || p.kind === "none") return { kind: "edition", editionId: edition.id, description: `Switch edition to ${edition.name}` };
+  return { ...p, editionId: edition.id, description: `${p.description}; switch edition to ${edition.name}` };
+}
+
+function basePlan(r: ReadingRow, entry: Entry | undefined, rule: Rules): Plan {
   const status = entry?.statusId ?? null;
   const pct = percent(r);
   if (!r.is_finished && pct < rule.minProgress) return { kind: "held", description: `Under ${rule.minProgress}% listened` };
@@ -691,6 +710,61 @@ export function myShelfStatus(bookIds: number[], userId = U()): Map<number, { st
  * Works out what each matched book needs. With auto-send on, sends it;
  * otherwise every change waits as "pending" until you send it.
  */
+export interface EditionPick {
+  id: number;
+  bookId: number;
+  name: string;
+}
+
+type Item = ReturnType<typeof getItems> extends Map<string, infer T> ? T : never;
+
+/** Whether Audiobookshelf has this book as audio (it has a length), not only as an ebook. */
+export const isAudio = (item: Item | undefined) => !!item && (item.duration ?? 0) > 0;
+
+/** The edition picked for this Audiobookshelf book on the Library page, if it's for this Hardcover book. */
+export function pickedEdition(itemId: string, bookId: number): EditionPick | null {
+  const row = db.prepare("SELECT hc_edition FROM library_links WHERE abs_item_id = ?").get(itemId) as { hc_edition: string | null } | undefined;
+  const e = json<EditionPick | null>(row?.hc_edition ?? null, null);
+  return e && e.bookId === bookId ? e : null;
+}
+
+/**
+ * The audiobook edition Shelfhelp records when none was picked: the one with
+ * this ASIN (in its ASIN field or as an Audible or Amazon mapping on Hardcover),
+ * else the most read audiobook edition with a length.
+ */
+export async function automaticEdition(bookId: number, asin: string | null): Promise<EditionPick | null> {
+  const [editions, mappings] = await Promise.all([bookEditions(bookId), asinMappings(bookId).catch(() => [])]);
+  const want = normalizeAsin(asin);
+  const audio = editions.filter((e) => e.format === "audiobook");
+  const hasAsin = (e: (typeof editions)[number]) => editionAsins(e, mappings).some((a) => normalizeAsin(a) === want);
+  let e = want ? (audio.find(hasAsin) ?? editions.find(hasAsin)) : undefined;
+  e ??= audio.find((x) => x.audioSeconds) ?? audio[0];
+  return e ? { id: e.id, bookId, name: editionName(e, editionAsins(e, mappings)) } : null;
+}
+
+/** The edition to record when adding a book or setting its first edition. */
+async function editionToRecord(r: ReadingRow, item: Item | undefined): Promise<EditionPick | null> {
+  const picked = pickedEdition(r.abs_item_id, r.hc_book_id!);
+  if (picked) return picked;
+  return isAudio(item) ? automaticEdition(r.hc_book_id!, item?.asin ?? null) : null;
+}
+
+/**
+ * The edition a Hardcover entry should be switched to, if any: the one picked
+ * on the Library page, or (for audiobooks) the audiobook edition when the entry
+ * is on a print or ebook edition. Entries with no edition yet are left as they are.
+ */
+async function editionSwitch(r: ReadingRow, entry: Entry | undefined, item: Item | undefined): Promise<EditionPick | undefined> {
+  if (!entry || !r.hc_book_id || entry.statusId === UserBookStatus.DidNotFinish) return undefined;
+  const picked = pickedEdition(r.abs_item_id, r.hc_book_id);
+  if (picked) return entry.editionId !== picked.id ? picked : undefined;
+  const ed = (entry as unknown as { edition?: { readingFormatId?: number | null; audioSeconds?: number | null } | null }).edition;
+  if (!entry.editionId || !ed || ed.readingFormatId === 2 || (ed.audioSeconds ?? 0) > 0 || !isAudio(item)) return undefined;
+  const auto = await automaticEdition(r.hc_book_id, item?.asin ?? null).catch(() => null);
+  return auto && auto.id !== entry.editionId ? auto : undefined;
+}
+
 async function plan(autoSend: boolean, known?: Map<number, Entry>): Promise<string> {
   db.prepare("UPDATE reading SET sync_status = 'none', sync_action = NULL WHERE user_id = ? AND match_status <> 'matched'").run(U());
   const matched = rows().filter((r) => r.match_status === "matched" && r.hc_book_id);
@@ -704,11 +778,12 @@ async function plan(autoSend: boolean, known?: Map<number, Entry>): Promise<stri
   const library = known ?? (await hardcoverLibrary());
   step(job(), "Working out what to send");
   if (!todo.length) return `${matched.length} matched, nothing new`;
+  const items = getItems(todo.map((r) => r.abs_item_id));
   let pending = 0;
   let held = 0;
   for (const r of todo) {
     const entry = library.get(r.hc_book_id!);
-    const p = planFor(r, entry, rule);
+    const p = planFor(r, entry, rule, await editionSwitch(r, entry, items.get(r.abs_item_id)));
     const hcStatus = entry?.statusId ?? null;
     const hcProgress = entry ? currentProgress(entry) : null;
     noteHcDates(r, entry);
@@ -750,7 +825,7 @@ export async function send(ids: string[] | null, library?: Map<number, Entry>) {
   for (const r of waiting) {
     step(sendJob, "Sending changes to Hardcover", n++, waiting.length);
     const entry = lib.get(r.hc_book_id!);
-    const p = planFor(r, entry, rule);
+    const p = planFor(r, entry, rule, await editionSwitch(r, entry, items.get(r.abs_item_id)));
     noteHcDates(r, entry);
     if (p.description !== r.sync_action || p.kind === "skip" || p.kind === "none" || p.kind === "held") {
       mark(r, p.kind === "skip" ? "skipped" : p.kind === "none" ? "synced" : p.kind === "held" ? "held" : "pending", p.description, entry?.statusId ?? null, entry ? currentProgress(entry) : null, p.kind === "skip" || p.kind === "none");
@@ -759,14 +834,15 @@ export async function send(ids: string[] | null, library?: Map<number, Entry>) {
     }
     const title = items.get(r.abs_item_id)?.title ?? json<HcBookView | null>(r.hc_book, null)?.title ?? "Unknown";
     try {
-      const entryId = await push(hc, r, p, entry, items.get(r.abs_item_id)?.asin ?? null);
+      const entryId = await push(hc, r, p, entry, items.get(r.abs_item_id));
       db.prepare(
-        `INSERT INTO reading_history (user_id, abs_item_id, hc_book_id, title, description, kind, entry_id, created_entry, prev_status, prev_progress, prev_read_ids, prev_dates)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO reading_history (user_id, abs_item_id, hc_book_id, title, description, kind, entry_id, created_entry, prev_status, prev_progress, prev_read_ids, prev_dates, prev_edition_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         U(), r.abs_item_id, r.hc_book_id!, title, p.description, p.kind, entryId ?? null, p.kind === "add" ? 1 : 0,
         entry?.statusId ?? null, entry ? currentProgress(entry) : null, JSON.stringify(readIds(entry)),
         p.dates ? JSON.stringify({ readId: p.dates.readId, ...p.dates.before }) : null,
+        p.editionId ? (entry?.editionId ?? null) : null,
       );
       mark(r, "synced", p.description, p.status ?? entry?.statusId ?? null, r.is_finished ? 100 : percent(r), true);
       if (p.dates) noteHcDates(r, entry, p.dates);
@@ -796,16 +872,7 @@ function mark(r: ReadingRow, status: SyncStatus, action: string, hcStatus: numbe
   ).run(status, action, hcStatus, hcProgress, done ? 1 : 0, stateKey(r), done ? 1 : 0, U(), r.abs_item_id);
 }
 
-/** The audiobook edition to record: the one with this ASIN, else the most-read audio edition. */
-async function audioEdition(bookId: number, asin: string | null): Promise<number | undefined> {
-  const page = await hcFor().books.editions(bookId, { limit: 50 });
-  const audio = page.items.filter((e) => e.readingFormatId === 2);
-  const want = normalizeAsin(asin);
-  const exact = want ? audio.find((e) => normalizeAsin(e.asin) === want) : undefined;
-  return (exact ?? audio.find((e) => e.audioSeconds) ?? audio[0])?.id;
-}
-
-async function push(hc: ReturnType<typeof hardcover>, r: ReadingRow, plan: Plan, entry: Entry | undefined, asin: string | null) {
+async function push(hc: ReturnType<typeof hardcover>, r: ReadingRow, plan: Plan, entry: Entry | undefined, item: Item | undefined) {
   const bookId = r.hc_book_id!;
   // With "Fill in reading dates" off, Shelfhelp sends no dates at all.
   const dates = reader().fillDates;
@@ -813,7 +880,8 @@ async function push(hc: ReturnType<typeof hardcover>, r: ReadingRow, plan: Plan,
   const finished = dates ? (day(r.finished_at) ?? day(r.last_update)) : undefined;
   let entryId = entry?.id;
   const needsEdition = !entry?.editionId;
-  const editionId = needsEdition && (plan.kind === "add" || plan.kind === "status") ? await audioEdition(bookId, asin) : undefined;
+  const editionId =
+    plan.editionId ?? (needsEdition && (plan.kind === "add" || plan.kind === "status") ? (await editionToRecord(r, item))?.id : undefined);
 
   if (plan.kind === "add") {
     const created = await hc.library.add(bookId, {
@@ -830,6 +898,10 @@ async function push(hc: ReturnType<typeof hardcover>, r: ReadingRow, plan: Plan,
       ...(plan.status === UserBookStatus.Read && finished ? { date: finished } : {}),
       ...(plan.status === UserBookStatus.CurrentlyReading && started ? { startDate: started } : {}),
     });
+  }
+
+  if (plan.editionId && plan.kind !== "add" && plan.kind !== "status" && entryId) {
+    await hc.library.update(entryId, { editionId: plan.editionId });
   }
 
   if (plan.dates) {
@@ -869,7 +941,7 @@ export async function undo(id: number) {
     | {
         id: number; abs_item_id: string; hc_book_id: number; title: string; kind: string; entry_id: number | null;
         created_entry: number; prev_status: number | null; prev_progress: number | null; prev_read_ids: string | null; undone_at: string | null;
-        prev_dates: string | null;
+        prev_dates: string | null; prev_edition_id: number | null;
       }
     | undefined;
   if (!h) throw new Error("That change wasn't found.");
@@ -894,7 +966,12 @@ export async function undo(id: number) {
         }
       }
     }
-    note = `Set back to ${STATUS_NAMES[h.prev_status] ?? "its old status"}${removed ? " and removed the reading session it started" : ""}`;
+    if (h.prev_edition_id) await hc.library.update(entry.id, { editionId: h.prev_edition_id });
+    note = `Set back to ${STATUS_NAMES[h.prev_status] ?? "its old status"}${removed ? " and removed the reading session it started" : ""}${h.prev_edition_id ? ", edition too" : ""}`;
+  } else if (h.kind === "edition") {
+    if (!h.prev_edition_id) throw new Error("The edition it had before isn't known, so this can't be undone automatically.");
+    await hc.library.update(entry.id, { editionId: h.prev_edition_id });
+    note = "Edition set back";
   } else if (h.kind === "progress" || h.kind === "dates") {
     const notes: string[] = [];
     if (h.kind === "progress") {
@@ -905,6 +982,10 @@ export async function undo(id: number) {
     if (d) {
       await hc.reads.update(d.readId, { startedAt: d.startedAt, ...(d.finishedAt ? { finishedAt: d.finishedAt } : {}) });
       notes.push("reading dates set back");
+    }
+    if (h.prev_edition_id) {
+      await hc.library.update(entry.id, { editionId: h.prev_edition_id });
+      notes.push("edition set back");
     }
     note = notes.join(", ").replace(/^./, (c) => c.toUpperCase());
   } else {

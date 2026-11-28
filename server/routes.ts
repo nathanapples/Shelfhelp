@@ -34,7 +34,7 @@ import { reschedule } from "./lib/scheduler.js";
 import { jobsView } from "./lib/progress.js";
 import { Chaptarr, chooseFor, localOf, type Format } from "./lib/chaptarr.js";
 import { BUILTINS, PAGE, PERSONAL, hasHardcover, isTagRange, defaultRows, loadFeaturedPrompt, discoverRow, tagRows, tagsFor, allTags, listRow, searchLists, addDefaultListRow, backfillDefaultListRows, parseTagRef, tagSource, resetRows, rowInfo, rowInfoFor, rowsFor, saveRows } from "./lib/discover.js";
-import { applyDecision, forgetRejection, linkLibrary, linkView, similarInLibrary, unlinkItem } from "./lib/linking.js";
+import { applyDecision, editionChoices, forgetRejection, linkLibrary, linkView, pickEdition, similarInLibrary, unlinkItem } from "./lib/linking.js";
 import { ISSUE_KINDS, addComment, createIssue, deleteIssue, issueCounts, issueDetail, listIssues, setIssueStatus } from "./lib/issues.js";
 import { canSeeRequest, editionLabel, forgetRequest, requestSource, requestSources, hardcoverBook, inLibrary, listRequests, parseHardcoverRef, refreshRequests, requestBook, requestCounts, requestsFor, retryRequest } from "./lib/requests.js";
 import { SIGNIN_SCOPES, checkClient, lastClientAuthFailure, finishSignIn, grantedScopes, hasSignIn, oauthRef, signInConfigured, signOut as hardcoverSignOut, startSignIn } from "./lib/hcauth.js";
@@ -1055,6 +1055,24 @@ export async function routes(app: FastifyInstance) {
     forgetRejection(req.body.absItemId, Number(req.body.hcBookId));
     linkLibrary("undo unlink");
     return { ok: true };
+  });
+
+  app.get<{ Params: { itemId: string } }>("/api/library/links/:itemId/editions", async (req, reply) => {
+    try {
+      return await editionChoices(req.params.itemId);
+    } catch (err) {
+      return fail(reply, err);
+    }
+  });
+
+  app.put<{ Params: { itemId: string }; Body: { editionId: number | null } }>("/api/library/links/:itemId/edition", async (req, reply) => {
+    try {
+      await pickEdition(req.params.itemId, req.body?.editionId ? Number(req.body.editionId) : null);
+      syncReading("edition picked").catch(() => {});
+      return { ok: true };
+    } catch (err) {
+      return fail(reply, err);
+    }
   });
 
   app.post<{ Body: { absItemId: string; action: "match" | "ignore" | "missing" | "reset"; hcBookId?: number; hcBook?: HcBookView } }>(

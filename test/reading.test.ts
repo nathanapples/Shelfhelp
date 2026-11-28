@@ -152,3 +152,26 @@ test("reading data is kept per reader", async () => {
   assert.equal(asReader(readerById(2)!, () => myShelfStatus([50]).get(50)?.status), 2);
   assert.equal(readerById(2)!.hardcoverToken, "hc-alex");
 });
+
+const pick = { id: 77, bookId: 1, name: "Audible Audio · read by Ada Reader" };
+const onEdition = (statusId: number, editionId: number, progress?: number) => ({ ...(entry(statusId, progress) as object), editionId }) as never;
+
+test("already Read on a print edition: switch the edition to the audiobook", () => {
+  const p = planFor(row({ is_finished: 1, progress: 1 }), onEdition(3, 5), { minProgress: 5, addNew: true, fillDates: false }, pick);
+  assert.equal(p.kind, "edition");
+  assert.equal(p.editionId, 77);
+  assert.equal(p.description, "Switch edition to Audible Audio · read by Ada Reader");
+});
+
+test("an edition switch rides along with another change", () => {
+  const p = planFor(row({ progress: 0.6 }), onEdition(2, 5, 20), undefined, pick);
+  assert.equal(p.kind, "progress");
+  assert.equal(p.editionId, 77);
+  assert.match(p.description, /; switch edition to Audible Audio/);
+});
+
+test("no edition switch when it's already that edition, on Did Not Finish, or held back", () => {
+  assert.equal(planFor(row({ is_finished: 1, progress: 1 }), onEdition(3, 77), { minProgress: 5, addNew: true, fillDates: false }, pick).kind, "skip");
+  assert.equal(planFor(row({ is_finished: 1, progress: 1 }), onEdition(5, 5), undefined, pick).kind, "skip");
+  assert.equal(planFor(row({ progress: 0.01 }), onEdition(2, 5, 0), undefined, pick).kind, "held");
+});

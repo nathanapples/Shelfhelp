@@ -584,6 +584,58 @@ export async function bookEditions(bookId: number): Promise<HcEdition[]> {
   return editions;
 }
 
+/** Hardcover's Audible and Amazon (Kindle and store) platforms in book_mappings. */
+const ASIN_PLATFORMS = [32, 19, 22, 24, 26];
+
+export interface AsinMapping {
+  asin: string;
+  editionId: number | null;
+}
+
+const mappingCache = new Map<number, { at: number; mappings: AsinMapping[] }>();
+
+/**
+ * A book's ASINs that Hardcover keeps as mappings (Audible, Amazon) rather than
+ * in an edition's ASIN field. A mapping can point at one edition. Cached for an hour.
+ */
+export async function asinMappings(bookId: number): Promise<AsinMapping[]> {
+  const hit = mappingCache.get(bookId);
+  if (hit && Date.now() - hit.at < 3600_000) return hit.mappings;
+  const data = await hardcover()
+    .graphql<{ book_mappings: { external_id: string | null; edition_id: number | null }[] }>(
+      `query AsinMappings($bookId: Int!, $platforms: [Int!]!) {
+        book_mappings(where: { book_id: { _eq: $bookId }, platform_id: { _in: $platforms } }) { external_id edition_id }
+      }`,
+      { bookId, platforms: ASIN_PLATFORMS },
+    )
+    .catch(() => ({ book_mappings: [] }));
+  const mappings = (data.book_mappings ?? [])
+    .filter((m) => m.external_id)
+    .map((m) => ({ asin: m.external_id!.trim().toUpperCase(), editionId: m.edition_id ?? null }));
+  mappingCache.set(bookId, { at: Date.now(), mappings });
+  return mappings;
+}
+
+/** An edition's ASINs: its own ASIN field plus any Audible or Amazon mapping pointing at it. */
+export function editionAsins(e: HcEdition, mappings: AsinMapping[]): string[] {
+  const own = e.asin ? [e.asin.trim().toUpperCase()] : [];
+  return [...new Set([...own, ...mappings.filter((m) => m.editionId === e.id).map((m) => m.asin)])];
+}
+
+/** A short name for an edition, like "Audible Audio · Ada Reader · Audible Studios · 2021 · ASIN B0...". */
+export function editionName(e: HcEdition, asins: string[] = e.asin ? [e.asin] : []): string {
+  const format = e.editionFormat?.trim() || { audiobook: "Audiobook", ebook: "Ebook", print: "Print" }[e.format];
+  return [
+    format,
+    e.narrators.length ? `read by ${e.narrators.join(", ")}` : null,
+    e.publisher,
+    e.releaseDate?.slice(0, 4),
+    asins.length ? `ASIN ${asins.join(", ")}` : e.isbn13 || e.isbn10 ? `ISBN ${e.isbn13 ?? e.isbn10}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 type TagRef = { slug: string; name: string };
 type BookAbout = { description: string | null; genres: TagRef[]; moods: TagRef[] };
 const descriptions = new Map<number, { at: number; about: BookAbout }>();

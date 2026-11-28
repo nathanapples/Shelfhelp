@@ -159,8 +159,18 @@ for (const [bookId, status] of [[104, 3], [101, 1]] as const) {
   if (status === 3) {
     setStatus(e, 3, "2025-06-01");
     e.reads[0].startedAt = null;
+    // On the Hardcover (print) edition, so Reading offers switching it to the audiobook.
+    e.editionId = 90000 + bookId * 10 + 4;
   }
 }
+// The shelf entry's edition, as GetLibrary returns it.
+const entryEdition = (e: MockEntry) => {
+  if (!e.editionId) return null;
+  const m = mockEditions(e.bookId).find((x) => x.id === e.editionId);
+  return m ? { id: m.id, bookId: e.bookId, readingFormatId: m.reading_format_id, audioSeconds: m.audio_seconds, editionFormat: m.edition_format, asin: m.asin } : { id: e.editionId, bookId: e.bookId, readingFormatId: 2, audioSeconds: 36000 };
+};
+// ASINs Hardcover keeps as Audible mappings, not in an edition's ASIN field: The Three Musketeers' ASIN points at its second audiobook edition.
+const mockMappings: Record<number, { external_id: string; edition_id: number | null }[]> = { 104: [{ external_id: "B00I8QS6UU", edition_id: 91042 }] };
 const entryJson = (e: MockEntry) => ({ id: e.id, bookId: e.bookId, statusId: e.statusId, editionId: e.editionId, userId: 1, userBookReads: e.reads });
 const genresOf = (b: MockBook) =>
   b.author === "Arthur Conan Doyle" ? ["Mystery", "Fiction"] : b.author === "Bram Stoker" ? ["Horror", "Classics"] : b.author === "Edgar Rice Burroughs" ? ["Adventure", "Science Fiction"] : ["Classics", "Fiction"];
@@ -175,7 +185,7 @@ function hardcover(body: { query: string; variables?: Record<string, unknown> },
   if (q.includes("query GetLibrary") && !(v.statusIds as number[] | undefined)?.length) {
     const all = [...userBooks.values()];
     const offset = Number(v.offset ?? 0);
-    return { user_books: all.slice(offset, offset + Number(v.limit ?? 25)).map((e) => ({ ...entryJson(e), book: listBooks(books.findIndex((b) => b.id === e.bookId), 1)[0]?.book ?? null, edition: null })) };
+    return { user_books: all.slice(offset, offset + Number(v.limit ?? 25)).map((e) => ({ ...entryJson(e), book: listBooks(books.findIndex((b) => b.id === e.bookId), 1)[0]?.book ?? null, edition: entryEdition(e) })) };
   }
   if (q.includes("mutation AddUserBook")) {
     const o = v.object as Record<string, unknown>;
@@ -187,7 +197,10 @@ function hardcover(body: { query: string; variables?: Record<string, unknown> },
   if (q.includes("mutation UpdateUserBook(")) {
     const e = [...userBooks.values()].find((x) => x.id === v.id)!;
     const o = v.object as Record<string, unknown>;
-    if (o.edition_id) e.editionId = o.edition_id as number;
+    if (o.edition_id) {
+      e.editionId = o.edition_id as number;
+      console.log(`[hc] book ${e.bookId} -> edition ${e.editionId}`);
+    }
     if (o.status_id) setStatus(e, o.status_id as number, o.user_date as string, o.user_start_date as string);
     return { update_user_book: { id: e.id, error: null, userBook: entryJson(e) } };
   }
@@ -232,6 +245,7 @@ function hardcover(body: { query: string; variables?: Record<string, unknown> },
   }
   if (q.includes("query GetEditionsForBook")) return { editions: [edition(Number(v.bookId))] };
   if (q.includes("query BookEditions")) return { editions: mockEditions(Number(v.bookId)) };
+  if (q.includes("query AsinMappings")) return { book_mappings: mockMappings[Number(v.bookId)] ?? [] };
   if (q.includes("query ProviderEditionsByCode")) {
     const codes = new Set((v.codes as string[]) ?? []);
     const hits = books.flatMap((b) => mockEditions(b.id)).filter((e) => [e.asin, e.isbn_13, e.isbn_10].some((c) => c && codes.has(c)));

@@ -10,7 +10,8 @@ import { Abs } from "./abs.js";
 import { db, json, tx } from "./db.js";
 import { getItems, idLinks, libraryIndex, libraryItems, refreshLibrary, rejectedPairs } from "./library.js";
 import { judge, matchBook, scoreCandidate, type Status } from "./matcher.js";
-import { findCandidates, onReadingMatched, toHcBook, view, type HcBookView } from "./reading.js";
+import { automaticEdition, findCandidates, isAudio, onReadingMatched, pickedEdition, toHcBook, view, type HcBookView } from "./reading.js";
+import { asinMappings, bookEditions, editionAsins, editionName } from "./hardcover.js";
 import { getSettings, isConfigured } from "./settings.js";
 import { log } from "./activity.js";
 import { currentJob, finishJob, startJob, step } from "./progress.js";
@@ -315,6 +316,39 @@ export function linkView({
       };
     }),
   };
+}
+
+/**
+ * The Hardcover editions of the book this Audiobookshelf book is linked to, with
+ * the one picked here (if any) and the one Reading would record by itself.
+ */
+export async function editionChoices(itemId: string) {
+  const link = db.prepare("SELECT hc_book_id FROM library_links WHERE abs_item_id = ?").get(itemId) as { hc_book_id: number | null } | undefined;
+  const item = getItems([itemId]).get(itemId);
+  if (!item || !link?.hc_book_id) return { audio: isAudio(item), editions: [], picked: null, automatic: null };
+  const bookId = link.hc_book_id;
+  const [editions, mappings] = await Promise.all([bookEditions(bookId), asinMappings(bookId).catch(() => [])]);
+  return {
+    audio: isAudio(item),
+    editions: editions.map((e) => ({ id: e.id, format: e.format, name: editionName(e, editionAsins(e, mappings)), readers: e.readers, coverUrl: e.coverUrl })),
+    picked: pickedEdition(itemId, bookId)?.id ?? null,
+    automatic: isAudio(item) ? await automaticEdition(bookId, item.asin ?? null) : null,
+  };
+}
+
+/** Picks the Hardcover edition Reading records for this book, or (null) goes back to automatic. */
+export async function pickEdition(itemId: string, editionId: number | null) {
+  const link = db.prepare("SELECT hc_book_id FROM library_links WHERE abs_item_id = ?").get(itemId) as { hc_book_id: number | null } | undefined;
+  if (!link?.hc_book_id) throw new Error("Link this book to Hardcover first.");
+  let value: string | null = null;
+  if (editionId) {
+    const bookId = link.hc_book_id;
+    const [editions, mappings] = await Promise.all([bookEditions(bookId), asinMappings(bookId).catch(() => [])]);
+    const e = editions.find((x) => x.id === editionId);
+    if (!e) throw new Error("That edition isn't one of this book's editions on Hardcover.");
+    value = JSON.stringify({ id: e.id, bookId, name: editionName(e, editionAsins(e, mappings)) });
+  }
+  db.prepare("UPDATE library_links SET hc_edition = ? WHERE abs_item_id = ?").run(value, itemId);
 }
 
 /** Records your decision for one item and updates its link right away. */

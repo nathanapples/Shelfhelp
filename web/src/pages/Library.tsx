@@ -14,6 +14,71 @@ const STATUS: Record<LinkStatus, { label: string; badge: string }> = {
   unchecked: { label: "Not checked yet", badge: "badge-dark" },
 };
 
+type EditionChoices = {
+  audio: boolean;
+  editions: { id: number; format: "audiobook" | "ebook" | "print"; name: string; readers: number; coverUrl: string | null }[];
+  picked: number | null;
+  automatic: { id: number; name: string } | null;
+};
+
+/** Which Hardcover edition Reading records for this book, and a way to pick another. */
+function EditionPicker({ itemId, bookId }: { itemId: string; bookId: number }) {
+  const toast = useToast();
+  const { data, error, reload } = useApi<EditionChoices>(`/library/links/${encodeURIComponent(itemId)}/editions?book=${bookId}`);
+  const [saving, setSaving] = useState(false);
+  if (error) return <p className="text-sm text-yellow-300">Couldn't load the editions: {error}</p>;
+  if (!data) return <Spinner className="h-5 w-5" />;
+  const pick = async (value: string) => {
+    setSaving(true);
+    try {
+      await api(`/library/links/${encodeURIComponent(itemId)}/edition`, { method: "PUT", body: { editionId: value ? Number(value) : null } });
+      toast(value ? "Edition picked. Reading uses it from now on." : "Back to automatic");
+      reload();
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+  const groups: [string, EditionChoices["editions"]][] = [
+    ["Audiobook editions", data.editions.filter((e) => e.format === "audiobook")],
+    ["Ebook editions", data.editions.filter((e) => e.format === "ebook")],
+    ["Print editions", data.editions.filter((e) => e.format === "print")],
+  ];
+  const readers = (n: number) => (n ? ` (${n.toLocaleString("en-US")} reader${n === 1 ? "" : "s"})` : "");
+  const automatic = data.automatic
+    ? `Automatic: ${data.automatic.name}`
+    : data.audio
+      ? "Automatic: no audiobook edition on Hardcover"
+      : "Automatic: Hardcover's default (not an audiobook here)";
+  return (
+    <div>
+      <div className="flex items-center gap-2">
+        <select className="input" value={data.picked ?? ""} disabled={saving} onChange={(e) => pick(e.target.value)} aria-label="Edition on Hardcover">
+          <option value="">{automatic}</option>
+          {groups
+            .filter(([, list]) => list.length)
+            .map(([label, list]) => (
+              <optgroup key={label} label={label}>
+                {list.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name}
+                    {readers(e.readers)}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+        </select>
+        {saving && <Spinner className="h-4 w-4" />}
+      </div>
+      <p className="mt-1 text-xs text-gray-400">
+        The edition Reading records on Hardcover for this book, for everyone who listens to it. Automatic uses the audiobook edition with this book's ASIN
+        (in the edition's ASIN field or as an Audible or Amazon mapping on Hardcover), else the most read audiobook edition.
+      </p>
+    </div>
+  );
+}
+
 function LinkModal({ row, onClose, onChanged }: { row: LinkRow | null; onClose: () => void; onChanged: () => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -135,6 +200,12 @@ function LinkModal({ row, onClose, onChanged }: { row: LinkRow | null; onClose: 
         <div className="mt-6">
           <h4 className="mb-2 text-sm font-semibold uppercase tracking-wider text-gray-400">{row.status === "matched" ? "Linked on Hardcover" : "Best guess"}</h4>
           <HcRow book={row.hcBook} candidate={row.candidates.find((c) => c.id === row.hcBook!.id)} current={row.status === "matched"} />
+        </div>
+      )}
+      {row.hcBook && row.status === "matched" && (
+        <div className="mt-6">
+          <h4 className="mb-2 text-sm font-semibold uppercase tracking-wider text-gray-400">Edition on Hardcover</h4>
+          <EditionPicker itemId={row.absItemId} bookId={row.hcBook.id} />
         </div>
       )}
       {others.length > 0 && (

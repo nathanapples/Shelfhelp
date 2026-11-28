@@ -106,3 +106,15 @@ test("matches that would look the same in Match are dropped, keeping the first",
   ];
   assert.deepEqual(distinctRows(list).map((r: { id: number }) => r.id), [1, 2, 4, 5]);
 });
+
+test("an edition's ASINs include Audible and Amazon mappings that point at it", async () => {
+  const { editionAsins, editionName } = await import("../server/lib/hardcover.ts");
+  const e = ed({ id: 5, asin: null, editionFormat: "Audible Audio", narrators: ["Ada Reader"], publisher: "Audible Studios", releaseDate: "2021-05-04" });
+  const maps = [
+    { asin: "B0MAPPED01", editionId: 5 },
+    { asin: "B0ELSEWHER", editionId: 6 },
+    { asin: "B0NOEDITIO", editionId: null },
+  ];
+  assert.deepEqual(editionAsins(e, maps), ["B0MAPPED01"]);
+  assert.equal(editionName(e, editionAsins(e, maps)), "Audible Audio · read by Ada Reader · Audible Studios · 2021 · ASIN B0MAPPED01");
+});

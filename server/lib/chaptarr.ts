@@ -90,10 +90,13 @@ export interface ChaptarrEdition {
 export interface WantedEdition {
   id: number;
   asin?: string | null;
+  /** More ASINs for this edition, from Hardcover's Audible and Amazon mappings. */
+  asins?: string[];
   isbn13?: string | null;
   isbn10?: string | null;
 }
 
+const alnum = (s: string | null | undefined) => (s ?? "").replace(/[^0-9A-Z]/gi, "").toUpperCase();
 const digits = (s: string | null | undefined) => (s ?? "").replace(/[^0-9X]/gi, "").toUpperCase();
 
 /** Which of Chaptarr's editions is the Hardcover edition you picked: by Hardcover id, then ASIN, then ISBN. */
@@ -107,6 +110,12 @@ export function findEdition(editions: ChaptarrEdition[] | null | undefined, want
   const asin = digits(want.asin);
   if (asin) {
     const i = list.findIndex((e) => digits(e.asin) === asin || digits(e.foreignEditionId?.replace(/^az:/i, "")) === asin);
+    if (i >= 0) return i;
+  }
+  // ASINs Hardcover only has as mappings (not in the edition's ASIN field).
+  const mapped = new Set((want.asins ?? []).map(alnum).filter(Boolean));
+  if (mapped.size) {
+    const i = list.findIndex((e) => mapped.has(alnum(e.asin)) || mapped.has(alnum(e.foreignEditionId?.replace(/^az:/i, ""))));
     if (i >= 0) return i;
   }
   for (const code of [digits(want.isbn13), digits(want.isbn10)].filter(Boolean)) {

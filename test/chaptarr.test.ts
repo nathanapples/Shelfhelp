@@ -215,3 +215,12 @@ test("only the picked edition is monitored in the add body", () => {
   const any = addBody(found, "audiobook", choice, true);
   assert.deepEqual(any.editions!.map((e) => e.monitored), [true, false]);
 });
+
+test("a picked edition is found by an ASIN Hardcover only has as a mapping", () => {
+  const editions = [
+    { foreignEditionId: "hc:edition:501", asin: null },
+    { foreignEditionId: "az:B0MAPPED01", asin: null },
+  ] as never;
+  assert.equal(findEdition(editions, { id: 9, asin: null, asins: ["b0mapped01"] }), 1);
+  assert.equal(findEdition(editions, { id: 9, asin: null, asins: ["B0OTHER001"] }), -1);
+});

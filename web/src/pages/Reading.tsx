@@ -693,6 +693,8 @@ function HistoryList({ onUndone }: { onUndone: () => void }) {
                 ? "This sets the book back to its old status on Hardcover and removes the reading session the change started."
                 : confirm.kind === "dates"
                   ? "This sets the reading dates on Hardcover back to what they were."
+                  : confirm.kind === "edition"
+                    ? "This sets the book back to the edition it had on Hardcover before."
                   : "This sets your Hardcover progress (and any reading dates it changed) back to what they were."}
           </p>
           <p className="mt-2 text-sm text-gray-400">It won't be sent again unless your listening progress changes.</p>

@@ -2,7 +2,7 @@
 import { db, json } from "./db.js";
 import { getSettings, type RequestFormat } from "./settings.js";
 import { Chaptarr, ChaptarrError, addBody, chooseFor, errorText, findEdition, localOf, formatLabel, type ChaptarrBook, type Format } from "./chaptarr.js";
-import { hardcover, authorsOf, bookEditions, type HcEdition } from "./hardcover.js";
+import { hardcover, asinMappings, authorsOf, bookEditions, editionAsins, type HcEdition } from "./hardcover.js";
 import { log } from "./activity.js";
 import { Abs } from "./abs.js";
 import { refreshLibrary, libraryIndex, idLinks, rejectedPairs } from "./library.js";
@@ -400,7 +400,8 @@ async function requestOne(
   }
   if (choice.problem) return save_(hcBook, format, { status: "failed", message: choice.problem }, by);
 
-  const editionIndex = edition ? findEdition(found.editions, edition) : -1;
+  const mappings = edition ? await asinMappings(hcBook.id).catch(() => []) : [];
+  const editionIndex = edition ? findEdition(found.editions, { ...edition, asins: editionAsins(edition, mappings) }) : -1;
   const editionNote = !edition
     ? ""
     : editionIndex >= 0
