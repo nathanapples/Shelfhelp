@@ -10,7 +10,7 @@ import { Abs } from "./abs.js";
 import { db, json, tx } from "./db.js";
 import { getItems, idLinks, libraryIndex, libraryItems, refreshLibrary, rejectedPairs } from "./library.js";
 import { judge, matchBook, scoreCandidate, type Status } from "./matcher.js";
-import { automaticEdition, findCandidates, isAudio, onReadingMatched, pickedEdition, toHcBook, view, type HcBookView } from "./reading.js";
+import { automaticEdition, findCandidates, isAudio, onReadingMatched, pickedEdition, shelfCovers, toHcBook, view, type HcBookView } from "./reading.js";
 import { asinMappings, bookEditions, editionAsins, editionName } from "./hardcover.js";
 import { getSettings, isConfigured } from "./settings.js";
 import { log } from "./activity.js";
@@ -285,6 +285,14 @@ export function linkView({
     .prepare(`SELECT i.id AS item_id, l.* ${sql} ORDER BY i.title COLLATE NOCASE LIMIT ? OFFSET ?`)
     .all(...args, limit, offset) as unknown as (LinkRow & { item_id: string })[];
   const items = getItems(rows.map((r) => r.item_id));
+  // The edition's cover, not Hardcover's book cover (often the print one): the one picked here, else the one on the owner's Hardcover shelf.
+  const covers = shelfCovers(rows.map((r) => r.hc_book_id).filter((id): id is number => !!id));
+  const hcBookOf = (r: LinkRow & { item_id: string }) => {
+    const b = json<HcBookView | null>(r.hc_book, null);
+    if (!b || !r.hc_book_id) return b;
+    const cover = pickedEdition(r.item_id, r.hc_book_id)?.coverUrl ?? covers.get(r.hc_book_id);
+    return cover ? { ...b, coverUrl: cover } : b;
+  };
   return {
     total,
     counts: linkCounts(libraryId),
@@ -309,7 +317,7 @@ export function linkView({
         },
         status: (r.status ?? "unchecked") as LinkStatus | "unchecked",
         source: r.source,
-        hcBook: json<HcBookView | null>(r.hc_book, null),
+        hcBook: hcBookOf(r),
         score: r.score,
         reasons: json<string[]>(r.reasons, []),
         candidates: json<(HcBookView & { score: number; titleSim: number; authorSim: number | null; idVia: string[] })[]>(r.candidates, []),
@@ -346,7 +354,7 @@ export async function pickEdition(itemId: string, editionId: number | null) {
     const [editions, mappings] = await Promise.all([bookEditions(bookId), asinMappings(bookId).catch(() => [])]);
     const e = editions.find((x) => x.id === editionId);
     if (!e) throw new Error("That edition isn't one of this book's editions on Hardcover.");
-    value = JSON.stringify({ id: e.id, bookId, name: editionName(e, editionAsins(e, mappings)) });
+    value = JSON.stringify({ id: e.id, bookId, name: editionName(e, editionAsins(e, mappings)), coverUrl: e.coverUrl });
   }
   db.prepare("UPDATE library_links SET hc_edition = ? WHERE abs_item_id = ?").run(value, itemId);
 }

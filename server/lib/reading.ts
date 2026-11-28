@@ -691,10 +691,26 @@ async function hardcoverLibrary(): Promise<Map<number, Entry>> {
   const now = new Date().toISOString();
   tx(() => {
     db.prepare("DELETE FROM hc_library WHERE user_id = ?").run(U());
-    const ins = db.prepare("INSERT INTO hc_library (user_id, book_id, entry_id, status, progress, refreshed_at) VALUES (?, ?, ?, ?, ?, ?)");
-    for (const e of out.values()) ins.run(U(), e.bookId, e.id, e.statusId, currentProgress(e), now);
+    const ins = db.prepare("INSERT INTO hc_library (user_id, book_id, entry_id, status, progress, refreshed_at, edition_cover) VALUES (?, ?, ?, ?, ?, ?, ?)");
+    for (const e of out.values()) ins.run(U(), e.bookId, e.id, e.statusId, currentProgress(e), now, editionCover(e));
   });
   return out;
+}
+
+/** The cover of the edition on a Hardcover shelf entry, if it has one. */
+function editionCover(e: Entry): string | null {
+  const img = (e as unknown as { edition?: { cachedImage?: unknown } | null }).edition?.cachedImage;
+  const url = typeof img === "string" ? img : (img as { url?: unknown } | null | undefined)?.url;
+  return typeof url === "string" && url ? url : null;
+}
+
+/** Covers of the editions on a reader's Hardcover shelves, by book, from the last sync. */
+export function shelfCovers(bookIds: number[], userId = U()): Map<number, string> {
+  if (!bookIds.length) return new Map();
+  const rows = db
+    .prepare(`SELECT book_id, edition_cover FROM hc_library WHERE user_id = ? AND edition_cover IS NOT NULL AND book_id IN (${bookIds.map(() => "?").join(",")})`)
+    .all(userId, ...bookIds) as { book_id: number; edition_cover: string }[];
+  return new Map(rows.map((r) => [r.book_id, r.edition_cover]));
 }
 
 /** What's on a reader's Hardcover shelves for these books (default: the current reader), from the last sync. */
@@ -714,6 +730,7 @@ export interface EditionPick {
   id: number;
   bookId: number;
   name: string;
+  coverUrl?: string | null;
 }
 
 type Item = ReturnType<typeof getItems> extends Map<string, infer T> ? T : never;
@@ -740,7 +757,7 @@ export async function automaticEdition(bookId: number, asin: string | null): Pro
   const hasAsin = (e: (typeof editions)[number]) => editionAsins(e, mappings).some((a) => normalizeAsin(a) === want);
   let e = want ? (audio.find(hasAsin) ?? editions.find(hasAsin)) : undefined;
   e ??= audio.find((x) => x.audioSeconds) ?? audio[0];
-  return e ? { id: e.id, bookId, name: editionName(e, editionAsins(e, mappings)) } : null;
+  return e ? { id: e.id, bookId, name: editionName(e, editionAsins(e, mappings)), coverUrl: e.coverUrl } : null;
 }
 
 /** The edition to record when adding a book or setting its first edition. */
@@ -1067,6 +1084,14 @@ export function readingView() {
     for (const c of json<HcCandidate[]>(r.candidates, [])) ids.add(c.id);
   }
   const shelves = myShelfStatus([...ids]);
+  const covers = shelfCovers([...ids]);
+  // The edition's cover, not Hardcover's book cover (often the print one): the one on your shelf, else the one picked on the Library page.
+  const hcBookOf = (r: ReadingRow) => {
+    const b = json<HcBookView | null>(r.hc_book, null);
+    if (!b || !r.hc_book_id) return b;
+    const cover = covers.get(r.hc_book_id) ?? pickedEdition(r.abs_item_id, r.hc_book_id)?.coverUrl;
+    return cover ? { ...b, coverUrl: cover } : b;
+  };
   const books = all
     .map((r) => {
       const item = items.get(r.abs_item_id);
@@ -1092,7 +1117,7 @@ export function readingView() {
         checked: !!(r.match_source || r.searched_at),
         matchSource: r.match_source,
         hcBookId: r.hc_book_id,
-        hcBook: json<HcBookView | null>(r.hc_book, null),
+        hcBook: hcBookOf(r),
         score: r.score,
         reasons: json<string[]>(r.reasons, []),
         candidates: json<HcCandidate[]>(r.candidates, []).map((c) => ({ ...c, mine: shelves.get(c.id) ?? null })),

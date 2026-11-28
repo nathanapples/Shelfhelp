@@ -7,7 +7,7 @@
 import http from "node:http";
 
 const palette = ["#4f46e5", "#9333ea", "#db2777", "#0891b2", "#059669", "#d97706", "#dc2626", "#2563eb", "#7c3aed", "#0d9488"];
-function coverSvg(title: string, author: string, n: number, square = false) {
+function coverSvg(title: string, author: string, n: number, square = false, band = "") {
   const w = 300;
   const h = square ? 300 : 450;
   const c = palette[n % palette.length];
@@ -28,6 +28,7 @@ function coverSvg(title: string, author: string, n: number, square = false) {
   <circle cx="${w - 60}" cy="70" r="90" fill="#fff" opacity=".08"/>
   ${lines.map((l, i) => `<text x="24" y="${(square ? 110 : 170) + i * 38}" font-family="Georgia,serif" font-size="32" font-weight="bold" fill="#fff">${esc(l)}</text>`).join("")}
   <text x="24" y="${h - 30}" font-family="Helvetica,Arial" font-size="18" fill="#e5e7eb">${esc(author)}</text>
+  ${band ? `<rect y="${h - 80}" width="100%" height="34" fill="#facc15"/><text x="24" y="${h - 56}" font-family="Helvetica,Arial" font-size="18" font-weight="bold" fill="#111827">${esc(band)}</text>` : ""}
 </svg>`;
 }
 
@@ -167,7 +168,9 @@ for (const [bookId, status] of [[104, 3], [101, 1]] as const) {
 const entryEdition = (e: MockEntry) => {
   if (!e.editionId) return null;
   const m = mockEditions(e.bookId).find((x) => x.id === e.editionId);
-  return m ? { id: m.id, bookId: e.bookId, readingFormatId: m.reading_format_id, audioSeconds: m.audio_seconds, editionFormat: m.edition_format, asin: m.asin } : { id: e.editionId, bookId: e.bookId, readingFormatId: 2, audioSeconds: 36000 };
+  return m
+    ? { id: m.id, bookId: e.bookId, readingFormatId: m.reading_format_id, audioSeconds: m.audio_seconds, editionFormat: m.edition_format, asin: m.asin, cachedImage: m.image ? { url: m.image.url } : null }
+    : { id: e.editionId, bookId: e.bookId, readingFormatId: 2, audioSeconds: 36000, cachedImage: null };
 };
 // ASINs Hardcover keeps as Audible mappings, not in an edition's ASIN field: The Three Musketeers' ASIN points at its second audiobook edition.
 const mockMappings: Record<number, { external_id: string; edition_id: number | null }[]> = { 104: [{ external_id: "B00I8QS6UU", edition_id: 91042 }] };
@@ -503,7 +506,9 @@ http
     if (m) {
       const b = books.find((x) => x.id === Number(m[1]));
       res.writeHead(200, { "Content-Type": "image/svg+xml", "Access-Control-Allow-Origin": "*" });
-      return res.end(coverSvg(b?.title ?? "Book", b?.author ?? "", Number(m[1])));
+      // Audiobook edition covers (?audio=1) are square with an AUDIOBOOK band, to tell them from the book's cover.
+      const audio = /[?&]audio=1/.test(req.url ?? "");
+      return res.end(coverSvg(b?.title ?? "Book", b?.author ?? "", Number(m[1]), audio, audio ? "AUDIOBOOK" : ""));
     }
     if (req.url?.startsWith("/oauth2/") || req.url?.startsWith("/test/oauth")) return oauth(req, res);
     let data = "";
@@ -778,8 +783,8 @@ function mockEditions(bookId: number) {
   if (!b) return [];
   const who = (name: string, contribution: string | null) => ({ contribution, author: { name } });
   return [
-    { id: 90000 + bookId * 10 + 1, title: b.title, asin: mockAsin(bookId, 1), isbn_13: null, isbn_10: null, audio_seconds: 58000, pages: null, release_date: "2021-05-04", edition_format: "Audible Audio", reading_format_id: 2, users_count: 900, publisher: { name: "Audible Studios" }, language: { language: "English" }, image: { url: `${HC}/cover/${bookId}.svg` }, contributions: [who(b.author, null), who("Ada Reader", "Narrator")] },
-    { id: 90000 + bookId * 10 + 2, title: b.title, asin: mockAsin(bookId, 2), isbn_13: null, isbn_10: null, audio_seconds: 61000, pages: null, release_date: "2023-02-01", edition_format: "Audiobook", reading_format_id: 2, users_count: 120, publisher: { name: "Penguin Audio" }, language: { language: "English" }, image: null, contributions: [who(b.author, null), who("Ada Reader", "Narrator"), who("Felix Voice", "Narrator")] },
+    { id: 90000 + bookId * 10 + 1, title: b.title, asin: mockAsin(bookId, 1), isbn_13: null, isbn_10: null, audio_seconds: 58000, pages: null, release_date: "2021-05-04", edition_format: "Audible Audio", reading_format_id: 2, users_count: 900, publisher: { name: "Audible Studios" }, language: { language: "English" }, image: { url: `${HC}/cover/${bookId}.svg?audio=1` }, contributions: [who(b.author, null), who("Ada Reader", "Narrator")] },
+    { id: 90000 + bookId * 10 + 2, title: b.title, asin: mockAsin(bookId, 2), isbn_13: null, isbn_10: null, audio_seconds: 61000, pages: null, release_date: "2023-02-01", edition_format: "Audiobook", reading_format_id: 2, users_count: 120, publisher: { name: "Penguin Audio" }, language: { language: "English" }, image: { url: `${HC}/cover/${bookId}.svg?audio=1` }, contributions: [who(b.author, null), who("Ada Reader", "Narrator"), who("Felix Voice", "Narrator")] },
     { id: 90000 + bookId * 10 + 3, title: b.title, asin: null, isbn_13: `978000${bookId}0003`, isbn_10: null, audio_seconds: null, pages: 480, release_date: "2021-05-04", edition_format: "Kindle Edition", reading_format_id: 4, users_count: 300, publisher: { name: "Ballantine" }, language: { language: "English" }, image: null, contributions: [who(b.author, null)] },
     { id: 90000 + bookId * 10 + 4, title: b.title, asin: null, isbn_13: `978000${bookId}0004`, isbn_10: null, audio_seconds: null, pages: 496, release_date: "2021-05-04", edition_format: "Hardcover", reading_format_id: 1, users_count: 2000, publisher: { name: "Ballantine" }, language: { language: "English" }, image: null, contributions: [who(b.author, null)] },
   ];

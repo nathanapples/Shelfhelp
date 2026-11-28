@@ -18,14 +18,20 @@ type EditionChoices = {
   audio: boolean;
   editions: { id: number; format: "audiobook" | "ebook" | "print"; name: string; readers: number; coverUrl: string | null }[];
   picked: number | null;
-  automatic: { id: number; name: string } | null;
+  automatic: { id: number; name: string; coverUrl?: string | null } | null;
 };
 
 /** Which Hardcover edition Reading records for this book, and a way to pick another. */
-function EditionPicker({ itemId, bookId }: { itemId: string; bookId: number }) {
+function EditionPicker({ itemId, bookId, onCover }: { itemId: string; bookId: number; onCover: (url: string | null) => void }) {
   const toast = useToast();
   const { data, error, reload } = useApi<EditionChoices>(`/library/links/${encodeURIComponent(itemId)}/editions?book=${bookId}`);
   const [saving, setSaving] = useState(false);
+  // Show the chosen edition's cover on the linked book above.
+  useEffect(() => {
+    if (!data) return;
+    const chosen = data.picked ? data.editions.find((e) => e.id === data.picked) : null;
+    onCover((chosen ? chosen.coverUrl : data.automatic?.coverUrl) ?? null);
+  }, [data, onCover]);
   if (error) return <p className="text-sm text-yellow-300">Couldn't load the editions: {error}</p>;
   if (!data) return <Spinner className="h-5 w-5" />;
   const pick = async (value: string) => {
@@ -85,8 +91,10 @@ function LinkModal({ row, onClose, onChanged }: { row: LinkRow | null; onClose: 
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
   const [hits, setHits] = useState<SearchHit[] | null>(null);
+  const [editionCover, setEditionCover] = useState<string | null>(null);
   useEffect(() => {
     setQ(row ? `${row.item.title} ${row.item.authors[0] ?? ""}`.trim() : "");
+    setEditionCover(null);
   }, [row]);
   useEffect(() => {
     if (!dq.trim()) return setHits(null);
@@ -147,6 +155,7 @@ function LinkModal({ row, onClose, onChanged }: { row: LinkRow | null; onClose: 
   };
 
   const others = row.candidates.filter((c) => c.id !== row.hcBook?.id);
+  const linked = row.hcBook && editionCover ? { ...row.hcBook, coverUrl: editionCover } : row.hcBook;
   return (
     <Modal
       open
@@ -199,13 +208,13 @@ function LinkModal({ row, onClose, onChanged }: { row: LinkRow | null; onClose: 
       {row.hcBook && (
         <div className="mt-6">
           <h4 className="mb-2 text-sm font-semibold uppercase tracking-wider text-gray-400">{row.status === "matched" ? "Linked on Hardcover" : "Best guess"}</h4>
-          <HcRow book={row.hcBook} candidate={row.candidates.find((c) => c.id === row.hcBook!.id)} current={row.status === "matched"} />
+          <HcRow book={linked!} candidate={row.candidates.find((c) => c.id === row.hcBook!.id)} current={row.status === "matched"} />
         </div>
       )}
       {row.hcBook && row.status === "matched" && (
         <div className="mt-6">
           <h4 className="mb-2 text-sm font-semibold uppercase tracking-wider text-gray-400">Edition on Hardcover</h4>
-          <EditionPicker itemId={row.absItemId} bookId={row.hcBook.id} />
+          <EditionPicker itemId={row.absItemId} bookId={row.hcBook.id} onCover={setEditionCover} />
         </div>
       )}
       {others.length > 0 && (

@@ -447,6 +447,10 @@ const migrations: string[] = [
   -- The edition a Hardcover entry had before Shelfhelp changed it, for undo.
   ALTER TABLE reading_history ADD COLUMN prev_edition_id INTEGER;
   `,
+  `
+  -- The cover of the edition on the reader's Hardcover shelf entry (Hardcover's book cover is often the print one).
+  ALTER TABLE hc_library ADD COLUMN edition_cover TEXT;
+  `,
 ];
 
 db.exec("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)");

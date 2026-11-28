@@ -266,7 +266,8 @@ export function HcRow({
 }) {
   return (
     <div className={`flex gap-3 rounded-lg p-3 ring-1 ${current ? "bg-green-900/20 ring-green-700" : "bg-gray-900/40 ring-gray-700"}`}>
-      <Cover src={book.coverUrl} alt={book.title} className="h-24 w-16 flex-shrink-0 rounded-md ring-1 ring-gray-700" />
+      {/* Contain, not crop: audiobook edition covers are square. */}
+      <Cover src={book.coverUrl} alt={book.title} fit="contain" className="h-24 w-16 flex-shrink-0 rounded-md bg-gray-900/60 ring-1 ring-gray-700" />
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">

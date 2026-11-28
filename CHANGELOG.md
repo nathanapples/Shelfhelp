@@ -2,6 +2,11 @@
 
 Versions follow [semantic versioning](https://semver.org/). Raising the version in package.json releases it: the build publishes the image, then tags the commit and creates a GitHub release from this file. Each release is a git tag (`v0.2.0`) and a container image tag (`ghcr.io/nathanapples/shelfhelp:0.2.0`, plus `:0.2` for the latest patch of that minor). `:latest` follows `main`.
 
+## 0.36.1 (2026-11-28)
+
+- Hardcover covers show the edition's cover instead of the book's main cover (often the print one). On Reading, that's the edition on your Hardcover shelf. On Library, it's the edition picked in the popup (or, in the popup, the automatic one), else the edition on your shelf.
+- Square audiobook covers show whole instead of cut off at the sides.
+
 ## 0.36.0 (2026-11-28)
 
 - Library: a book's popup has a new "Edition on Hardcover" choice. It shows which Hardcover edition Reading records for that book and lets you pick another one (audiobook, ebook or print). Automatic is the default.
