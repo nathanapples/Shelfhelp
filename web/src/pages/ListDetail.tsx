@@ -233,7 +233,7 @@ export default function ListDetailPage() {
           {books.length === 0 ? (
             <div className="py-16 text-center text-sm text-gray-500">{list.syncing ? "Working on it..." : "Nothing here."}</div>
           ) : (
-            <ul className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]">
+            <ul className="grid grid-cols-2 items-center gap-4 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]">
               {books.map((b) => (
                 <li key={b.hcBookId} className="flex justify-center">
                   <BookCard

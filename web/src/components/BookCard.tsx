@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { BookStatus } from "../lib/api";
-import { Cover, StatusDot, statusMeta } from "./ui";
+import { Cover, StatusDot, statusMeta, useCoverRatio } from "./ui";
 
 export interface CardBook {
   title: string;
@@ -43,13 +43,15 @@ export function BookCard({
   corner?: ReactNode;
   /** A line under the title in the hover details. */
   note?: ReactNode;
-  /** "contain" for square audiobook covers. */
+  /** The shape to guess before the cover loads: "contain" (square, Audiobookshelf) or "cover" (tall, Hardcover). The card then takes the cover's real shape. */
   fit?: "cover" | "contain";
   /** "sm" for the smaller posters on Discover. */
   size?: "sm" | "md";
 }) {
   const sm = size === "sm";
   const [hover, setHover] = useState(false);
+  // The card keeps its width and takes its height from the cover's real shape.
+  const shape = useCoverRatio(book.coverUrl, fit === "contain" ? "square" : "tall");
   // The card and its buttons are siblings (not nested), so each button works on its own.
   return (
     <div className={`${width} flex-shrink-0`}>
@@ -61,10 +63,10 @@ export function BookCard({
         className={`relative w-full transform-gpu overflow-hidden rounded-xl bg-gray-800 ring-1 transition duration-300 ${
           hover ? "scale-105 shadow-lg ring-gray-500" : "scale-100 shadow ring-gray-700"
         }`}
-        style={{ paddingBottom: "150%" }}
+        style={{ aspectRatio: String(shape.ratio) }}
       >
         <button type="button" onClick={onClick} className="absolute inset-0 block h-full w-full cursor-pointer overflow-hidden text-left outline-none" aria-label={book.title}>
-          <Cover src={book.coverUrl} alt={book.title} fit={fit} className={`absolute inset-0 h-full w-full ${fit === "contain" ? "bg-gray-900" : ""}`} />
+          <Cover src={book.coverUrl} alt={book.title} onRatio={shape.onRatio} className="absolute inset-0 h-full w-full" />
           <div className="absolute left-0 right-0 top-0 flex items-center justify-between p-2">
             <span
               className={`pointer-events-none rounded-full border border-purple-600 bg-purple-600/80 font-semibold uppercase tracking-wider text-white shadow-md ${

@@ -84,7 +84,7 @@ function UserCard({ user, onChecked }: { user: ReadingUser; onChecked: () => voi
 
       {user.nowListening && (
         <div className="flex items-center gap-3 border-t border-gray-700 px-4 py-3 sm:px-5">
-          <Cover src={user.nowListening.coverUrl} alt="" className="h-10 w-10 flex-shrink-0 rounded" />
+          <Cover src={user.nowListening.coverUrl} alt="" auto="square" className="w-10 flex-shrink-0 rounded" />
           <div className="min-w-0 flex-1">
             <div className="text-[11px] uppercase tracking-wider text-gray-500">Listening to</div>
             <div className="truncate text-sm text-gray-200">{user.nowListening.title}</div>

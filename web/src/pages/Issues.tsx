@@ -47,7 +47,7 @@ export default function IssuesPage({ status }: { status: Status }) {
         {data?.issues.map((i) => (
           <li key={i.id}>
             <button className="card flex w-full gap-3 p-3 text-left transition hover:ring-gray-500 sm:gap-4 sm:p-4" onClick={() => setOpenId(i.id)}>
-              <Cover src={i.coverUrl} alt={i.title} className="h-20 w-14 flex-shrink-0 rounded-md ring-1 ring-gray-700" />
+              <Cover src={i.coverUrl} alt={i.title} auto="tall" className="w-14 flex-shrink-0 rounded-md ring-1 ring-gray-700" />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="truncate font-semibold text-white">{i.title}</span>

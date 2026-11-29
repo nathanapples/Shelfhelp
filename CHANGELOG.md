@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org/). Raising the version in package.json releases it: the build publishes the image, then tags the commit and creates a GitHub release from this file. Each release is a git tag (`v0.2.0`) and a container image tag (`ghcr.io/nathanapples/shelfhelp:0.2.0`, plus `:0.2` for the latest patch of that minor). `:latest` follows `main`.
 
+## 0.37.0 (2026-11-29)
+
+- Covers keep their real shape everywhere: a square audiobook cover gets a square card or thumbnail, a book cover a tall one, so nothing is cut off at the sides or padded with empty space. Cards keep their width and take their height from the cover, and covers sit centered in their row. Until a cover loads, Shelfhelp guesses square for Audiobookshelf books and tall for Hardcover.
+
 ## 0.36.2 (2026-11-29)
 
 - Security updates: @fastify/static 8.3.0 to 11.0.0 (path and route guard bypasses, CVE-2026-15074 and others), which also brings glob 14.0.6 and minimatch 11.0.9 (ReDoS fixes).

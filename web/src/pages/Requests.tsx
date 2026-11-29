@@ -47,7 +47,7 @@ function RequestRow({ r, onChanged, onOpen, showWho }: { r: BookRequest; onChang
   return (
     <li className="flex gap-3 rounded-xl bg-gray-800 p-3 ring-1 ring-gray-700 sm:gap-4 sm:p-4">
       <button onClick={onOpen} className="flex-shrink-0 rounded-md transition hover:opacity-80" title="Open book">
-        <Cover src={r.coverUrl} alt={r.title} className="h-28 w-[4.75rem] rounded-md ring-1 ring-gray-700" />
+        <Cover src={r.coverUrl} alt={r.title} auto="tall" className="w-[4.75rem] rounded-md ring-1 ring-gray-700" />
       </button>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-start justify-between gap-2">

@@ -171,7 +171,7 @@ function Shelf({
       {!loading && !error && !!all?.length && data?.length === 0 && (
         <p className="rounded-lg bg-gray-800/60 p-3 text-sm text-gray-400 ring-1 ring-gray-700">You already have everything in this row. Press the eye to show them.</p>
       )}
-      <div ref={scroller} className="hide-scrollbar -mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-2 pt-1.5 sm:-mx-6 sm:scroll-px-6 sm:gap-2.5 sm:px-6 lg:-mx-8 lg:scroll-px-8 lg:px-8">
+      <div ref={scroller} className="hide-scrollbar -mx-4 flex snap-x scroll-px-4 items-center gap-2 overflow-x-auto px-4 pb-2 pt-1.5 sm:-mx-6 sm:scroll-px-6 sm:gap-2.5 sm:px-6 lg:-mx-8 lg:scroll-px-8 lg:px-8">
         {data?.map((b, i) => (
           <div key={`${b.id}-${b.absItemId ?? i}`} className="snap-start">
             {row.key === "added" && !b.id ? (

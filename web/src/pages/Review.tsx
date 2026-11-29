@@ -39,7 +39,7 @@ function ReviewRow({ book, onOpen, onDone }: { book: Book; onOpen: () => void; o
 
       <div className="relative z-10 flex min-w-0 flex-1 items-center gap-4 p-4 xl:w-[38%] xl:flex-none">
         <button onClick={onOpen} className="flex-shrink-0">
-          <Cover src={book.coverUrl} alt={book.title} className="h-24 w-16 rounded-md shadow ring-1 ring-gray-700 transition hover:scale-105 sm:h-28 sm:w-20" />
+          <Cover src={book.coverUrl} alt={book.title} auto="tall" className="w-16 rounded-md shadow ring-1 ring-gray-700 transition hover:scale-105 sm:w-20" />
         </button>
         <div className="min-w-0">
           <button onClick={onOpen} className="block max-w-full truncate text-left text-lg font-bold text-white hover:underline xl:text-xl">
@@ -65,7 +65,7 @@ function ReviewRow({ book, onOpen, onDone }: { book: Book; onOpen: () => void; o
       <div className="relative z-10 flex min-w-0 flex-1 items-center gap-4 border-t border-gray-700 p-4 xl:border-l xl:border-t-0">
         {item ? (
           <>
-            <Cover src={item.coverUrl} alt={item.title} className="h-20 w-20 flex-shrink-0 rounded-md ring-1 ring-gray-700" />
+            <Cover src={item.coverUrl} alt={item.title} auto="square" className="w-20 flex-shrink-0 rounded-md ring-1 ring-gray-700" />
             <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold uppercase tracking-wider text-gray-500">Best guess in your library</div>
               <div className="truncate font-semibold text-white">{item.title}</div>

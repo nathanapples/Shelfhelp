@@ -25,7 +25,7 @@ function ItemRow({
   const series = item.series.map((s) => `${s.name}${s.sequence != null ? ` #${s.sequence}` : ""}`).join(", ");
   return (
     <div className={`flex gap-3 rounded-lg p-3 ring-1 ${current ? "bg-green-900/20 ring-green-700" : "bg-gray-900/40 ring-gray-700"}`}>
-      <Cover src={item.coverUrl} alt={item.title} className="h-20 w-20 flex-shrink-0 rounded-md ring-1 ring-gray-700" />
+      <Cover src={item.coverUrl} alt={item.title} auto="square" className="w-20 flex-shrink-0 rounded-md ring-1 ring-gray-700" />
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -162,7 +162,7 @@ export function BookModal({
       }
     >
       <div className="flex gap-4 pt-5 sm:gap-6">
-        <Cover src={book.coverUrl} alt={book.title} className="w-24 flex-shrink-0 rounded-lg shadow-lg ring-1 ring-gray-700 sm:w-32" />
+        <Cover src={book.coverUrl} alt={book.title} auto="tall" className="w-24 flex-shrink-0 rounded-lg shadow-lg ring-1 ring-gray-700 sm:w-32" />
         <div className="min-w-0 flex-1">
           <StatusBadge status={book.status} />
           {book.matchSource === "manual" && <span className="badge badge-default ml-2">Your decision</span>}

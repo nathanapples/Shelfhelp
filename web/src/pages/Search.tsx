@@ -30,7 +30,7 @@ export default function SearchPage({ status }: { status: Status }) {
           {isLink ? "Hardcover has no book at that link." : `Nothing on Hardcover matches "${q}".`}
         </Empty>
       )}
-      <ul className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]">
+      <ul className="grid grid-cols-2 items-center gap-4 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]">
         {data?.map((b) => (
           <li key={b.id}>
             <BookTile width="w-full" book={b} status={status} onOpen={() => setOpen(b)} />

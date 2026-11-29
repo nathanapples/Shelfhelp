@@ -34,7 +34,7 @@ export default function MissingPage() {
           {tab === "missing" ? "Every book on your lists is in your library or waiting for review." : "Books you ignore show up here."}
         </Empty>
       )}
-      <ul className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]">
+      <ul className="grid grid-cols-2 items-center gap-4 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]">
         {data?.map((b) => (
           <li key={`${b.hcBookId}:${b.libraryId}`}>
             <BookCard book={b} width="w-full" actionLabel="Details" onClick={() => setOpen(b)} />

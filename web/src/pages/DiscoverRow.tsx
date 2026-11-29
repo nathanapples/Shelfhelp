@@ -112,7 +112,7 @@ export default function DiscoverRowPage({ status }: { status: Status }) {
       {!!all?.length && books?.length === 0 && (
         <p className="rounded-lg bg-gray-800/60 p-3 text-sm text-gray-400 ring-1 ring-gray-700">You already have everything here. Press the eye to show them.</p>
       )}
-      <ul className="grid grid-cols-3 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] sm:gap-4">
+      <ul className="grid grid-cols-3 items-center gap-3 sm:grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] sm:gap-4">
         {books?.map((b, i) => (
           <li key={`${b.id}-${b.absItemId ?? i}`}>
             {key === "added" && !b.id ? (

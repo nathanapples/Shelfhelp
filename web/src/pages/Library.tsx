@@ -187,7 +187,7 @@ function LinkModal({ row, onClose, onChanged }: { row: LinkRow | null; onClose: 
       }
     >
       <div className="flex gap-4 pt-5">
-        <Cover src={row.item.coverUrl} alt={row.item.title} className="h-28 w-28 flex-shrink-0 rounded-lg ring-1 ring-gray-700" />
+        <Cover src={row.item.coverUrl} alt={row.item.title} auto="square" className="w-28 flex-shrink-0 rounded-lg ring-1 ring-gray-700" />
         <div className="min-w-0 flex-1 pr-8">
           <div className="text-xs font-semibold uppercase tracking-wider text-gray-400">In Audiobookshelf</div>
           <h2 className="mt-1 text-2xl font-bold leading-tight text-white">{row.item.title}</h2>
@@ -383,7 +383,7 @@ export default function LibraryPage({ status }: { status: Status }) {
         {rows.map((r) => (
           <li key={r.absItemId}>
             <button className="flex w-full items-center gap-3 p-3 text-left hover:bg-gray-700/50" onClick={() => setOpen(r)}>
-              <Cover src={r.item.coverUrl} alt={r.item.title} className="h-12 w-12 flex-shrink-0 rounded" />
+              <Cover src={r.item.coverUrl} alt={r.item.title} auto="square" className="w-12 flex-shrink-0 rounded" />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-semibold text-white">{r.item.title}</div>
                 <div className="truncate text-xs text-gray-400">{r.item.authors.join(", ")}</div>
@@ -392,7 +392,7 @@ export default function LibraryPage({ status }: { status: Status }) {
               <div className="hidden min-w-0 flex-1 items-center gap-2 sm:flex">
                 {r.hcBook ? (
                   <>
-                    <Cover src={r.hcBook.coverUrl} alt={r.hcBook.title} className="h-12 w-8 flex-shrink-0 rounded" />
+                    <Cover src={r.hcBook.coverUrl} alt={r.hcBook.title} auto="tall" className="w-8 flex-shrink-0 rounded" />
                     <div className="min-w-0">
                       <div className="truncate text-sm text-gray-200">{r.hcBook.title}</div>
                       <div className="truncate text-xs text-gray-500">{r.hcBook.authors.join(", ")}</div>

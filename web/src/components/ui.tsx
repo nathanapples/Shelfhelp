@@ -67,22 +67,53 @@ export function StatusDot({ status, className = "h-5 w-5" }: { status: BookStatu
   );
 }
 
+/** Covers' real shapes (width / height), so a cover keeps its shape on the next render without a jump. */
+const coverRatios = new Map<string, number>();
+/** Between a slim book cover and a little wider than square, so odd images don't make huge or tiny boxes. */
+const clampRatio = (r: number) => Math.min(1.15, Math.max(0.55, r));
+
+/** A cover's shape: the real one once it's known, else a guess (square for Audiobookshelf books, tall for Hardcover). */
+export function useCoverRatio(src: string | null | undefined, guess: "square" | "tall") {
+  const [ratio, setRatio] = useState<number | null>(() => (src ? (coverRatios.get(src) ?? null) : null));
+  useEffect(() => setRatio(src ? (coverRatios.get(src) ?? null) : null), [src]);
+  const onRatio = (r: number) => {
+    if (src) coverRatios.set(src, clampRatio(r));
+    setRatio(clampRatio(r));
+  };
+  return { ratio: ratio ?? (guess === "square" ? 1 : 2 / 3), onRatio };
+}
+
+/**
+ * A book cover. With `auto`, the box keeps the width from `className` and takes
+ * its height from the cover's real shape (square audiobook covers come out
+ * square, book covers tall), so nothing is cropped or padded. `auto` is the
+ * guess used until the image loads. Without it, the image fills `className`'s box.
+ */
 export function Cover({
   src,
   alt,
   className = "",
   fit = "cover",
+  auto,
+  onRatio,
 }: {
   src: string | null | undefined;
   alt: string;
   className?: string;
   fit?: "cover" | "contain";
+  auto?: "square" | "tall";
+  /** Called with the real width / height once the image loads. */
+  onRatio?: (ratio: number) => void;
 }) {
   const [failed, setFailed] = useState(false);
+  const shape = useCoverRatio(src, auto ?? "tall");
   useEffect(() => setFailed(false), [src]);
+  const style = auto ? { aspectRatio: String(shape.ratio) } : undefined;
+  // In a flex row the cover would stretch to the row's height and lose its shape, so it sits centered instead.
+  const place = auto ? "h-auto self-center" : "";
   if (!src || failed) {
     return (
-      <div className={`flex items-center justify-center bg-gradient-to-br from-gray-700 to-gray-800 p-3 text-center ${className}`}>
+      <div style={style} className={`flex items-center justify-center bg-gradient-to-br from-gray-700 to-gray-800 p-3 text-center ${place} ${className}`}>
         <div>
           <BookOpenIcon className="mx-auto h-8 w-8 text-gray-500" />
           <div className="mt-2 line-clamp-3 text-xs font-semibold text-gray-400">{alt}</div>
@@ -95,8 +126,16 @@ export function Cover({
       src={src}
       alt={alt}
       loading="lazy"
+      style={style}
+      onLoad={(e) => {
+        const img = e.currentTarget;
+        if (!img.naturalWidth || !img.naturalHeight) return;
+        const r = img.naturalWidth / img.naturalHeight;
+        if (auto) shape.onRatio(r);
+        onRatio?.(r);
+      }}
       onError={() => setFailed(true)}
-      className={`${fit === "cover" ? "object-cover" : "object-contain"} ${className}`}
+      className={`${fit === "cover" ? "object-cover" : "object-contain"} ${place} ${className}`}
     />
   );
 }

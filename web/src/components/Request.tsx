@@ -95,7 +95,7 @@ function EditionPicker({
       {id === null ? (
         <span className="flex h-12 w-9 flex-shrink-0 items-center justify-center rounded bg-gray-700 text-[10px] font-semibold uppercase text-gray-300">Any</span>
       ) : (
-        <Cover src={cover} alt="" className="h-12 w-9 flex-shrink-0 rounded" />
+        <Cover src={cover} alt="" auto="tall" className="w-9 flex-shrink-0 rounded" />
       )}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-white">{title}</span>
@@ -411,7 +411,7 @@ export function InLibrary({
       <ul className="mt-2 space-y-2">
         {data.confirmed.map(({ via, item }) => (
           <li key={item.id} className="flex items-center gap-3 rounded-lg bg-green-900/20 p-2 ring-1 ring-green-800">
-            <Cover src={item.coverUrl} alt={item.title} className="h-12 w-12 flex-shrink-0 rounded" />
+            <Cover src={item.coverUrl} alt={item.title} auto="square" className="w-12 flex-shrink-0 rounded" />
             <div className="min-w-0 flex-1 text-sm">
               <div className="truncate font-semibold text-white">{item.title}</div>
               <div className="truncate text-gray-400">
@@ -445,7 +445,7 @@ export function InLibrary({
         ))}
         {data.similar.map((s) => (
           <li key={s.absItemId} className="flex items-center gap-3 rounded-lg bg-gray-900/50 p-2 ring-1 ring-gray-700">
-            <Cover src={s.item.coverUrl} alt={s.item.title} className="h-12 w-12 flex-shrink-0 rounded" />
+            <Cover src={s.item.coverUrl} alt={s.item.title} auto="square" className="w-12 flex-shrink-0 rounded" />
             <div className="min-w-0 flex-1 text-sm">
               <div className="truncate font-semibold text-white">{s.item.title}</div>
               <div className="truncate text-gray-400">
@@ -635,7 +635,7 @@ export function RequestModal({
   return (
     <Modal open onClose={onClose} backdrop={book.coverUrl} size="max-w-2xl">
       <div className="flex flex-col gap-5 pt-6 sm:flex-row">
-        <Cover src={book.coverUrl} alt={book.title} className="mx-auto h-60 w-40 flex-shrink-0 rounded-lg shadow-lg ring-1 ring-gray-700 sm:mx-0" />
+        <Cover src={book.coverUrl} alt={book.title} auto="tall" className="mx-auto w-40 flex-shrink-0 rounded-lg shadow-lg ring-1 ring-gray-700 sm:mx-0" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-3 text-sm text-gray-400">
             {book.releaseYear && <span>{book.releaseYear}</span>}

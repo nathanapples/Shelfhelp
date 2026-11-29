@@ -35,7 +35,7 @@ import {
 } from "../lib/api";
 import { jobStarted, useApi, useDebounced, useJobs } from "../lib/hooks";
 import { JobProgress } from "../components/JobProgress";
-import { Cover, Empty, ErrorBlock, LoadingBlock, Modal, PageTitle, ScoreBar, Spinner, Tabs, Toggle } from "../components/ui";
+import { Cover, Empty, ErrorBlock, LoadingBlock, Modal, PageTitle, ScoreBar, Spinner, Tabs, Toggle, useCoverRatio } from "../components/ui";
 import { useToast } from "../components/toast";
 
 type Tab = "waiting" | "synced" | "issues" | "all" | "history";
@@ -179,6 +179,8 @@ function DatesCompare({ book }: { book: ReadingBook }) {
 
 function ReadingCard({ book, onOpen }: { book: ReadingBook; onOpen: () => void }) {
   const [hover, setHover] = useState(false);
+  // Square until the cover loads, then the cover's real shape.
+  const shape = useCoverRatio(book.coverUrl, "square");
   return (
     <button
       type="button"
@@ -191,9 +193,9 @@ function ReadingCard({ book, onOpen }: { book: ReadingBook; onOpen: () => void }
         className={`relative overflow-hidden rounded-xl bg-gray-800 ring-1 transition duration-300 ${
           hover ? "scale-105 shadow-lg ring-gray-500" : "shadow ring-gray-700"
         }`}
-        style={{ paddingBottom: "100%" }}
+        style={{ aspectRatio: String(shape.ratio) }}
       >
-        <Cover src={book.coverUrl} alt={book.title} className="absolute inset-0 h-full w-full" />
+        <Cover src={book.coverUrl} alt={book.title} onRatio={shape.onRatio} className="absolute inset-0 h-full w-full" />
         <div className="absolute left-0 right-0 top-0 flex items-center justify-between p-2">
           {book.hcStatus === 5 ? (
             <span className="rounded-full border border-orange-500 bg-orange-600/90 px-2 text-[10px] font-semibold uppercase leading-5 tracking-wider text-white shadow-md">
@@ -267,7 +269,7 @@ export function HcRow({
   return (
     <div className={`flex gap-3 rounded-lg p-3 ring-1 ${current ? "bg-green-900/20 ring-green-700" : "bg-gray-900/40 ring-gray-700"}`}>
       {/* Contain, not crop: audiobook edition covers are square. */}
-      <Cover src={book.coverUrl} alt={book.title} fit="contain" className="h-24 w-16 flex-shrink-0 rounded-md bg-gray-900/60 ring-1 ring-gray-700" />
+      <Cover src={book.coverUrl} alt={book.title} auto="tall" className="w-16 flex-shrink-0 rounded-md ring-1 ring-gray-700" />
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -455,7 +457,7 @@ function ReadingModal({ book, enabled, onClose, onChanged }: { book: ReadingBook
       }
     >
       <div className="flex gap-4 pt-5 sm:gap-6">
-        <Cover src={book.coverUrl} alt={book.title} className="h-28 w-28 flex-shrink-0 rounded-lg shadow-lg ring-1 ring-gray-700 sm:h-36 sm:w-36" />
+        <Cover src={book.coverUrl} alt={book.title} auto="square" className="w-28 flex-shrink-0 rounded-lg shadow-lg ring-1 ring-gray-700 sm:w-36" />
         <div className="min-w-0 flex-1 pr-8">
           <div className="text-xs font-semibold uppercase tracking-wider text-gray-400">In Audiobookshelf</div>
           <h2 className="mt-1 text-2xl font-bold leading-tight text-white">{book.title}</h2>
@@ -612,7 +614,7 @@ function SendModal({ books, onClose, onSent }: { books: ReadingBook[]; onClose: 
                 onChange={() => toggle(b.absItemId)}
                 className="h-4 w-4 rounded border-gray-500 bg-gray-700 text-indigo-600 focus:ring-indigo-500"
               />
-              <Cover src={b.coverUrl} alt="" className="h-10 w-10 flex-shrink-0 rounded ring-1 ring-gray-700" />
+              <Cover src={b.coverUrl} alt="" auto="square" className="w-10 flex-shrink-0 rounded ring-1 ring-gray-700" />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-semibold text-white">{b.hcBook?.title ?? b.title}</div>
                 <div className="truncate text-xs text-indigo-300">{b.syncAction}</div>
@@ -654,7 +656,7 @@ function HistoryList({ onUndone }: { onUndone: () => void }) {
         <ul className="divide-y divide-gray-700">
           {data.map((h) => (
             <li key={h.id} className="flex items-center gap-3 px-4 py-3 sm:px-5">
-              <Cover src={h.coverUrl} alt="" className="h-12 w-12 flex-shrink-0 rounded ring-1 ring-gray-700" />
+              <Cover src={h.coverUrl} alt="" auto="square" className="w-12 flex-shrink-0 rounded ring-1 ring-gray-700" />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold text-white">{h.title}</div>
                 <div className={`truncate text-sm ${h.undoneAt ? "text-gray-500 line-through" : "text-gray-300"}`}>{h.description}</div>
@@ -1029,7 +1031,7 @@ export default function ReadingPage() {
               {issues.length === 0 ? (
                 <div className="py-16 text-center text-sm text-gray-500">{issueTypes.size ? "No issues of the selected kinds." : "Pick a kind of issue above to see it."}</div>
               ) : (
-                <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]">
+                <ul className="grid grid-cols-2 items-center gap-x-4 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]">
                   {issues.map((b) => (
                     <li key={b.absItemId}>
                       <ReadingCard book={b} onOpen={() => setOpenId(b.absItemId)} />
@@ -1041,7 +1043,7 @@ export default function ReadingPage() {
           ) : books.length === 0 ? (
             <div className="py-16 text-center text-sm text-gray-500">Nothing here.</div>
           ) : (
-            <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]">
+            <ul className="grid grid-cols-2 items-center gap-x-4 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]">
               {books.map((b) => (
                 <li key={b.absItemId}>
                   <ReadingCard book={b} onOpen={() => setOpenId(b.absItemId)} />

@@ -152,7 +152,7 @@ export function IssueThread({ id, admin, onClose, onChanged }: { id: number; adm
       ) : (
         <>
           <div className="flex gap-4 pt-5">
-            <Cover src={issue.coverUrl} alt={issue.title} className="h-24 w-16 flex-shrink-0 rounded-md ring-1 ring-gray-700" />
+            <Cover src={issue.coverUrl} alt={issue.title} auto="tall" className="w-16 flex-shrink-0 rounded-md ring-1 ring-gray-700" />
             <div className="min-w-0 flex-1 pr-8">
               <div className="flex flex-wrap items-center gap-2">
                 <IssueStatusBadge status={issue.status} />

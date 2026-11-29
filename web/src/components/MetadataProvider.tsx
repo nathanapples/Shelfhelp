@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CheckCircleIcon, ExclamationTriangleIcon, EyeIcon, EyeSlashIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
 import { api, duration, timeAgo } from "../lib/api";
-import { Spinner, Toggle } from "./ui";
+import { Cover, Spinner, Toggle } from "./ui";
 import { useToast } from "./toast";
 
 type Kind = "audio" | "books";
@@ -431,7 +431,7 @@ export function MetadataProviderSettings() {
                 {preview.matches.map((m, i) => (
                   <li key={i} className="flex gap-3 bg-gray-800/60 p-3">
                     {m.cover ? (
-                      <img src={m.cover} alt="" className="h-20 w-20 flex-shrink-0 rounded object-cover" loading="lazy" />
+                      <Cover src={m.cover} alt="" auto="square" className="w-20 flex-shrink-0 rounded" />
                     ) : (
                       <div className="h-20 w-20 flex-shrink-0 rounded bg-gray-700" />
                     )}
