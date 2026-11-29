@@ -2,6 +2,11 @@
 
 Versions follow [semantic versioning](https://semver.org/). Raising the version in package.json releases it: the build publishes the image, then tags the commit and creates a GitHub release from this file. Each release is a git tag (`v0.2.0`) and a container image tag (`ghcr.io/nathanapples/shelfhelp:0.2.0`, plus `:0.2` for the latest patch of that minor). `:latest` follows `main`.
 
+## 0.36.2 (2026-11-29)
+
+- Security updates: @fastify/static 8.3.0 to 11.0.0 (path and route guard bypasses, CVE-2026-15074 and others), which also brings glob 14.0.6 and minimatch 11.0.9 (ReDoS fixes).
+- The image is built on the newest Node 22 (22.23.5 or later). Every build now pulls a fresh base image, and the build stops if Node is older than that.
+
 ## 0.36.1 (2026-11-28)
 
 - Hardcover covers show the edition's cover instead of the book's main cover (often the print one). On Reading, that's the edition on your Hardcover shelf. On Library, it's the edition picked in the popup (or, in the popup, the automatic one), else the edition on your shelf.
