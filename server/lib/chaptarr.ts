@@ -8,6 +8,7 @@
  */
 import { config } from "./config.js";
 import { getSettings, type Settings } from "./settings.js";
+import { isbnForms } from "./normalize.js";
 
 export type Format = "audiobook" | "ebook";
 
@@ -118,7 +119,9 @@ export function findEdition(editions: ChaptarrEdition[] | null | undefined, want
     const i = list.findIndex((e) => mapped.has(alnum(e.asin)) || mapped.has(alnum(e.foreignEditionId?.replace(/^az:/i, ""))));
     if (i >= 0) return i;
   }
-  for (const code of [digits(want.isbn13), digits(want.isbn10)].filter(Boolean)) {
+  // Either ISBN in both forms (Chaptarr may list the ISBN-13 of an edition Hardcover has as ISBN-10, or the reverse).
+  const isbns = [digits(want.isbn13), digits(want.isbn10)].filter(Boolean);
+  for (const code of [...new Set([...isbns, ...isbns.flatMap(isbnForms)])]) {
     const i = list.findIndex((e) => digits(e.isbn13) === code || digits(e.foreignEditionId?.replace(/^isbn:/i, "")) === code);
     if (i >= 0) return i;
   }

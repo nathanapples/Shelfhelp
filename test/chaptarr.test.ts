@@ -224,3 +224,11 @@ test("a picked edition is found by an ASIN Hardcover only has as a mapping", () 
   assert.equal(findEdition(editions, { id: 9, asin: null, asins: ["b0mapped01"] }), 1);
   assert.equal(findEdition(editions, { id: 9, asin: null, asins: ["B0OTHER001"] }), -1);
 });
+
+test("findEdition matches an ISBN-10 to Chaptarr's ISBN-13", () => {
+  const editions = [
+    { foreignEditionId: "hc:edition:1", isbn13: null },
+    { foreignEditionId: "isbn:9780306406157", isbn13: "9780306406157" },
+  ];
+  assert.equal(findEdition(editions, { id: 9, isbn10: "0306406152" }), 1);
+});

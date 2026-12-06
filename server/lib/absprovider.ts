@@ -19,7 +19,7 @@ import { timingSafeEqual, randomBytes } from "node:crypto";
 import { Abs } from "./abs.js";
 import { db } from "./db.js";
 import { authorsOf, bookEditions, hardcover, searchBooks, type HcEdition } from "./hardcover.js";
-import { authorSimilarity, normalizeIsbn, splitAuthors, titleSimilarity, titleVariants } from "./normalize.js";
+import { authorSimilarity, isbnForms, normalizeIsbn, splitAuthors, titleSimilarity, titleVariants } from "./normalize.js";
 import { getSettings, internal, type Settings } from "./settings.js";
 
 /** One match in Audiobookshelf's custom provider format. Duration is in minutes, as ABS compares it (its Audible provider does the same). */
@@ -367,7 +367,8 @@ export async function findMatches(input: SearchInput, kind: ProviderKind = "audi
   // An ASIN or ISBN pasted into the title box answers on its own.
   const typed = (/^B0[A-Z0-9]{8}$/i.test(query) ? query.toUpperCase() : null) ?? normalizeIsbn(/^[\d\s-]+X?$/i.test(query) ? query : null);
   const own = normalizeIsbn(input.isbn);
-  const codes = [...new Set([typed, own].filter((c): c is string => !!c))];
+  // ISBNs in both forms: Hardcover may only have the ISBN-10 or only the ISBN-13.
+  const codes = [...new Set([typed, own].flatMap((c) => (c ? [c, ...isbnForms(c)] : [])))];
   const found = await byCode(codes).catch(() => [] as [number, number][]);
   const seen = new Set<number>();
   const fromCodes = found.filter(([book]) => !seen.has(book) && seen.add(book));

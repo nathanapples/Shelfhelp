@@ -91,7 +91,7 @@ const duplicates: MockBook[] = [{ id: 120, title: "Frankenstein", author: "Mary 
 const items = [
   { id: "li_1", title: "Frankenstein (Unabridged)", authorName: "Mary Shelley", asin: "B08G9PRS1K", duration: 31140 },
   { id: "li_2", title: "Sherlock Holmes: A Study in Scarlet", authorName: "Arthur Conan Doyle", seriesName: "Sherlock Holmes #1", asin: "B002UZMLXM" },
-  { id: "li_3", title: "The Sign of the Four", authorName: "Arthur Conan Doyle", seriesName: "Sherlock Holmes #2" },
+  { id: "li_3", title: "The Sign of the Four", authorName: "Arthur Conan Doyle", seriesName: "Sherlock Holmes #2", isbn: "0-00-103000-0" },
   { id: "li_4", title: "The Three Musketeers", authorName: "Alexandre Dumas", seriesName: "The d'Artagnan Romances #1", asin: "B00I8QS6UU" },
   { id: "li_5", title: "The Vicomte of Bragelonne", authorName: "Alexandre Dumas", seriesName: "The d'Artagnan Romances #3", asin: "WRONGASIN5" },
   { id: "li_6", title: "Through the Looking-Glass", authorName: "Lewis Carroll", seriesName: "Alice #2" },
@@ -387,7 +387,10 @@ function hardcover(body: { query: string; variables?: Record<string, unknown> },
     const asins = (v.asins as string[]) ?? [];
     return {
       byAsin: asins.filter((a) => asinMap[a]).map((a) => ({ asin: a, book_id: asinMap[a] })),
-      byIsbn: [],
+      byIsbn: books
+        .flatMap((b) => mockEditions(b.id))
+        .filter((e) => [e.isbn_13, e.isbn_10].some((c) => c && ((v.isbns as string[]) ?? []).includes(c)))
+        .map((e) => ({ isbn_13: e.isbn_13, isbn_10: e.isbn_10, book_id: Math.floor((e.id - 90000) / 10) })),
       audible: [],
       amazon: [],
     };
@@ -584,7 +587,7 @@ const itemJson = (i: (typeof items)[number]) => ({
   media: {
     duration: i.duration ?? 36000,
     numAudioFiles: i.id === "li_16" ? 0 : 1,
-    metadata: { title: i.title, authorName: i.authorName, narratorName: "Ada Reader", seriesName: i.seriesName ?? "", asin: i.asin ?? null, isbn: null, publishedYear: "2015" },
+    metadata: { title: i.title, authorName: i.authorName, narratorName: "Ada Reader", seriesName: i.seriesName ?? "", asin: i.asin ?? null, isbn: i.isbn ?? null, publishedYear: "2015" },
   },
 });
 const collJson = (c: { id: string; libraryId: string; name: string; description: string | null; books: string[] }) => ({
@@ -777,6 +780,13 @@ function mockAsin(bookId: number, n: number) {
   return `B0${String(bookId).padStart(4, "0")}AUD${n}`;
 }
 
+/** A valid ISBN-13 for a mock print edition (The Sign of the Four's ISBN-10 form is in the mock library). */
+function mockIsbn(bookId: number) {
+  const twelve = `978000${bookId}000`;
+  const sum = [...twelve].reduce((n, d, i) => n + Number(d) * (i % 2 ? 3 : 1), 0);
+  return twelve + ((10 - (sum % 10)) % 10);
+}
+
 /** Hardcover editions for the edition picker: two audiobooks with different narrators, an ebook and a print copy. */
 function mockEditions(bookId: number) {
   const b = books.find((x) => x.id === bookId);
@@ -786,7 +796,7 @@ function mockEditions(bookId: number) {
     { id: 90000 + bookId * 10 + 1, title: b.title, asin: mockAsin(bookId, 1), isbn_13: null, isbn_10: null, audio_seconds: 58000, pages: null, release_date: "2021-05-04", edition_format: "Audible Audio", reading_format_id: 2, users_count: 900, publisher: { name: "Audible Studios" }, language: { language: "English" }, image: { url: `${HC}/cover/${bookId}.svg?audio=1` }, contributions: [who(b.author, null), who("Ada Reader", "Narrator")] },
     { id: 90000 + bookId * 10 + 2, title: b.title, asin: mockAsin(bookId, 2), isbn_13: null, isbn_10: null, audio_seconds: 61000, pages: null, release_date: "2023-02-01", edition_format: "Audiobook", reading_format_id: 2, users_count: 120, publisher: { name: "Penguin Audio" }, language: { language: "English" }, image: { url: `${HC}/cover/${bookId}.svg?audio=1` }, contributions: [who(b.author, null), who("Ada Reader", "Narrator"), who("Felix Voice", "Narrator")] },
     { id: 90000 + bookId * 10 + 3, title: b.title, asin: null, isbn_13: `978000${bookId}0003`, isbn_10: null, audio_seconds: null, pages: 480, release_date: "2021-05-04", edition_format: "Kindle Edition", reading_format_id: 4, users_count: 300, publisher: { name: "Ballantine" }, language: { language: "English" }, image: null, contributions: [who(b.author, null)] },
-    { id: 90000 + bookId * 10 + 4, title: b.title, asin: null, isbn_13: `978000${bookId}0004`, isbn_10: null, audio_seconds: null, pages: 496, release_date: "2021-05-04", edition_format: "Hardcover", reading_format_id: 1, users_count: 2000, publisher: { name: "Ballantine" }, language: { language: "English" }, image: null, contributions: [who(b.author, null)] },
+    { id: 90000 + bookId * 10 + 4, title: b.title, asin: null, isbn_13: mockIsbn(bookId), isbn_10: null, audio_seconds: null, pages: 496, release_date: "2021-05-04", edition_format: "Hardcover", reading_format_id: 1, users_count: 2000, publisher: { name: "Ballantine" }, language: { language: "English" }, image: null, contributions: [who(b.author, null)] },
   ];
 }
 

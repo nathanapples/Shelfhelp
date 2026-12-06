@@ -192,6 +192,32 @@ export function normalizeIsbn(raw: string | null | undefined): string | null {
   return null;
 }
 
+/**
+ * An ISBN in both of its forms: the ISBN-10 and the ISBN-13 for the same book
+ * (978 numbers only; 979 numbers have no ISBN-10). Hardcover often stores only
+ * one of the two, and Audiobookshelf may have the other.
+ */
+export function isbnForms(raw: string | null | undefined): string[] {
+  const s = normalizeIsbn(raw);
+  if (!s) return [];
+  if (s.length === 10) return [s, isbn13Check(`978${s.slice(0, 9)}`)];
+  if (s.startsWith("978")) return [s, isbn10Check(s.slice(3, 12))];
+  return [s];
+}
+
+/** ISBN-13 from its first 12 digits. */
+function isbn13Check(twelve: string) {
+  const sum = [...twelve].reduce((n, d, i) => n + Number(d) * (i % 2 ? 3 : 1), 0);
+  return twelve + ((10 - (sum % 10)) % 10);
+}
+
+/** ISBN-10 from its first 9 digits. */
+function isbn10Check(nine: string) {
+  const sum = [...nine].reduce((n, d, i) => n + Number(d) * (10 - i), 0);
+  const c = (11 - (sum % 11)) % 11;
+  return nine + (c === 10 ? "X" : String(c));
+}
+
 export function normalizeAsin(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const s = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LibraryIndex, matchBook, type AbsItem, type HcBook } from "../server/lib/matcher.ts";
-import { cleanAuthor, cleanTitle, parseAbsSeries, splitAuthors, titleVariants } from "../server/lib/normalize.ts";
+import { cleanAuthor, cleanTitle, isbnForms, parseAbsSeries, splitAuthors, titleVariants } from "../server/lib/normalize.ts";
 
 const item = (id: string, title: string, authors: string, extra: Partial<AbsItem> = {}): AbsItem => ({
   id,
@@ -124,4 +124,13 @@ test("an author stored as Last, First still matches", () => {
   const idx = new LibraryIndex([item("m1", "The Martian", "Weir, Andy")]);
   const r = matchBook(book(11, "The Martian", ["Andy Weir"]), idx, new Map());
   assert.equal(r.status, "matched");
+});
+
+test("ISBNs come in both forms", () => {
+  assert.deepEqual(isbnForms("0-306-40615-2"), ["0306406152", "9780306406157"]);
+  assert.deepEqual(isbnForms("978-0-306-40615-7"), ["9780306406157", "0306406152"]);
+  assert.deepEqual(isbnForms("9780804429573"), ["9780804429573", "080442957X"]);
+  assert.deepEqual(isbnForms("080442957x"), ["080442957X", "9780804429573"]);
+  assert.deepEqual(isbnForms("9791032305690"), ["9791032305690"]);
+  assert.deepEqual(isbnForms("not an isbn"), []);
 });

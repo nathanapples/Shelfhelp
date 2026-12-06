@@ -1,7 +1,7 @@
 import { HardcoverClient, type RateLimitState, type CachedContributor, type CachedFeaturedSeries, type CachedImage } from "@hardcover/sdk";
 import { config } from "./config.js";
 import { getSettings } from "./settings.js";
-import { seriesNumber } from "./normalize.js";
+import { isbnForms, seriesNumber } from "./normalize.js";
 import { oauthUserId, sessionFor } from "./hcauth.js";
 
 const clients = new Map<string, HardcoverClient>();
@@ -325,6 +325,9 @@ export async function lookupIdentifiers(
     onProgress?.(i, total);
     const a = asins.slice(i, i + chunk);
     const n = isbns.slice(i, i + chunk);
+    // Each ISBN in both forms (ISBN-10 and ISBN-13), credited to the one asked about.
+    const asked = new Map<string, string[]>();
+    for (const code of n) for (const form of new Set([code, ...isbnForms(code)])) asked.set(form, [...(asked.get(form) ?? []), code]);
     const data = await hc.graphql<{
       byAsin: { asin: string | null; book_id: number }[];
       byIsbn: { isbn_10: string | null; isbn_13: string | null; book_id: number }[];
@@ -337,12 +340,12 @@ export async function lookupIdentifiers(
          audible: book_mappings(where: { platform_id: { _eq: 32 }, external_id: { _in: $asins } }) { external_id book { id } }
          amazon: book_mappings(where: { platform_id: { _in: [19, 22, 24, 26] }, external_id: { _in: $asins } }) { external_id book { id } }
        }`,
-      { asins: a, isbns: n },
+      { asins: a, isbns: [...asked.keys()] },
     );
     for (const e of data.byAsin) if (e.asin) out.push([`asin:${e.asin.toUpperCase()}`, e.book_id, "asin"]);
-    const wanted = new Set(n);
     for (const e of data.byIsbn) {
-      for (const code of [e.isbn_13, e.isbn_10]) if (code && wanted.has(code)) out.push([`isbn:${code}`, e.book_id, "isbn"]);
+      const codes = new Set([e.isbn_13, e.isbn_10].flatMap((c) => asked.get(c ?? "") ?? []));
+      for (const code of codes) out.push([`isbn:${code}`, e.book_id, "isbn"]);
     }
     for (const m of data.audible) if (m.book) out.push([`asin:${m.external_id.toUpperCase()}`, m.book.id, "audible"]);
     for (const m of data.amazon) if (m.book) out.push([`asin:${m.external_id.toUpperCase()}`, m.book.id, "amazon"]);
