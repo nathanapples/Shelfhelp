@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org/). Raising the version in package.json releases it: the build publishes the image, then tags the commit and creates a GitHub release from this file. Each release is a git tag (`v0.2.0`) and a container image tag (`ghcr.io/nathanapples/shelfhelp:0.2.0`, plus `:0.2` for the latest patch of that minor). `:latest` follows `main`.
 
+## 0.37.2 (2026-12-17)
+
+- Reading and the reading sync settings say "reading" instead of "listening" (for example "5 reading, 3 finished", "43% read", "Last read"), so they make sense for ebook libraries too.
+
 ## 0.37.1 (2026-12-06)
 
 - ISBNs match in either form: an ISBN-10 in Audiobookshelf now finds a Hardcover edition that only has the ISBN-13, and the reverse. This applies to Library and Reading matching, the Audiobookshelf metadata provider (including an ISBN typed into Match's search box), and finding a picked edition in Chaptarr. Books whose ISBN wasn't found before are looked up again on the next sync. Idea from audiobookshelf-hardcover-sync.

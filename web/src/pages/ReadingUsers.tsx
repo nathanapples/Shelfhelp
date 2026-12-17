@@ -86,7 +86,7 @@ function UserCard({ user, onChecked }: { user: ReadingUser; onChecked: () => voi
         <div className="flex items-center gap-3 border-t border-gray-700 px-4 py-3 sm:px-5">
           <Cover src={user.nowListening.coverUrl} alt="" auto="square" className="w-10 flex-shrink-0 rounded" />
           <div className="min-w-0 flex-1">
-            <div className="text-[11px] uppercase tracking-wider text-gray-500">Listening to</div>
+            <div className="text-[11px] uppercase tracking-wider text-gray-500">Reading</div>
             <div className="truncate text-sm text-gray-200">{user.nowListening.title}</div>
           </div>
           <div className="w-24 flex-shrink-0">
@@ -140,7 +140,7 @@ function UserCard({ user, onChecked }: { user: ReadingUser; onChecked: () => voi
             </span>
           ) : (
             <span className="truncate">
-              {c.listening} listening, {c.finished} finished
+              {c.listening} reading, {c.finished} finished
               {lastRun ? ` · checked ${timeAgo(new Date(lastRun.finishedAt).toISOString())}` : ""}
             </span>
           )}
@@ -183,7 +183,7 @@ function AddReader({ onClose, onAdded }: { onClose: () => void; onAdded: () => v
       open
       onClose={onClose}
       title="Add a reader"
-      subtitle="Sync someone's Audiobookshelf listening to their Hardcover account."
+      subtitle="Sync someone's Audiobookshelf reading to their Hardcover account."
       footer={
         <>
           <button className="btn btn-default" onClick={onClose}>
@@ -237,8 +237,8 @@ export default function ReadingUsersPage({ status }: { status: Status }) {
       </PageTitle>
       <p className="-mt-3 mb-6 max-w-3xl text-sm text-gray-400">
         {admin
-          ? "Audiobookshelf listening progress sent to each person's Hardcover account. Open a reader to see their books and send changes."
-          : "Your Audiobookshelf listening progress, sent to your Hardcover account."}
+          ? "Audiobookshelf reading progress sent to each person's Hardcover account. Open a reader to see their books and send changes."
+          : "Your Audiobookshelf reading progress, sent to your Hardcover account."}
       </p>
       {loading && <LoadingBlock />}
       {error && <ErrorBlock message={error} />}

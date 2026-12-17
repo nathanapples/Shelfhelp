@@ -78,7 +78,7 @@ function EditionPicker({ itemId, bookId, onCover }: { itemId: string; bookId: nu
         {saving && <Spinner className="h-4 w-4" />}
       </div>
       <p className="mt-1 text-xs text-gray-400">
-        The edition Reading records on Hardcover for this book, for everyone who listens to it. Automatic uses the audiobook edition with this book's ASIN
+        The edition Reading records on Hardcover for this book, for everyone who reads it. Automatic uses the audiobook edition with this book's ASIN
         (in the edition's ASIN field or as an Audible or Amazon mapping on Hardcover), else the most read audiobook edition.
       </p>
     </div>

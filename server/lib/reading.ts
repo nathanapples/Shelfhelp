@@ -132,7 +132,7 @@ async function syncOne(reason: string, force: boolean): Promise<"started" | "run
   const preview = !me.enabled;
   startJob(job(), me.isOwner ? "Reading" : `Reading for ${me.name}`);
   try {
-    step(job(), "Getting listening progress from Audiobookshelf");
+    step(job(), "Getting reading progress from Audiobookshelf");
     const abs = new Abs();
     const progress = me.isOwner || !me.absUserId ? await abs.myProgress() : await abs.userProgress(me.absUserId);
     const libraries = await abs.selectedLibraries();
@@ -564,7 +564,7 @@ function withEdition(p: Plan, entry: Entry | undefined, edition: EditionPick | u
 function basePlan(r: ReadingRow, entry: Entry | undefined, rule: Rules): Plan {
   const status = entry?.statusId ?? null;
   const pct = percent(r);
-  if (!r.is_finished && pct < rule.minProgress) return { kind: "held", description: `Under ${rule.minProgress}% listened` };
+  if (!r.is_finished && pct < rule.minProgress) return { kind: "held", description: `Under ${rule.minProgress}% read` };
   if (!entry && !rule.addNew) return { kind: "held", description: "Not on your Hardcover shelves (adding new books is off)" };
 
   // Did Not Finish on Hardcover is yours to change; Shelfhelp never touches it.
@@ -576,7 +576,7 @@ function basePlan(r: ReadingRow, entry: Entry | undefined, rule: Rules): Plan {
     if (!entry) return { kind: "add", status: UserBookStatus.Read, description: `Add as Read${when ? ` (finished ${nice(when)})` : ""}` };
     return { kind: "status", status: UserBookStatus.Read, description: `${STATUS_NAMES[status!] ?? "Unknown"} → Read${when ? ` (finished ${nice(when)})` : ""}` };
   }
-  if (status === UserBookStatus.Read) return { kind: "skip", description: "Already Read on Hardcover; a re-listen isn't synced" };
+  if (status === UserBookStatus.Read) return { kind: "skip", description: "Already Read on Hardcover; a reread isn't synced" };
   if (!entry) return { kind: "add", status: UserBookStatus.CurrentlyReading, description: `Add as Currently Reading at ${pct}%` };
   if (status !== UserBookStatus.CurrentlyReading) {
     return { kind: "status", status: UserBookStatus.CurrentlyReading, description: `${STATUS_NAMES[status!] ?? "Unknown"} → Currently Reading at ${pct}%` };

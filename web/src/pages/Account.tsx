@@ -42,7 +42,7 @@ export default function AccountPage({ status, onChanged }: { status: Status; onC
     try {
       await api("/reading/settings", { method: "PUT", body: { enabled } });
       setReading((r) => (r ? { ...r, enabled } : r));
-      toast(enabled ? "Reading sync is on. Your listening is checked now." : "Reading sync is off");
+      toast(enabled ? "Reading sync is on. Your reading is checked now." : "Reading sync is off");
       onChanged();
     } catch (e) {
       toast((e as Error).message, "error");
@@ -123,7 +123,7 @@ export default function AccountPage({ status, onChanged }: { status: Status; onC
       <section className="card mt-6 p-5">
         <h2 className="text-lg font-bold text-white">Hardcover</h2>
         <p className="mt-1 text-sm text-gray-400">
-          Connect your own Hardcover account for Top picks for you, your Want to Read, and to sync your Audiobookshelf listening to it. Only
+          Connect your own Hardcover account for Top picks for you, your Want to Read, and to sync your Audiobookshelf reading to it. Only
           you and admins can see your reading.
         </p>
         {me.hardcoverProblem && (
@@ -189,7 +189,7 @@ export default function AccountPage({ status, onChanged }: { status: Status; onC
             <div>
               <div className="font-medium text-white">Reading sync</div>
               <p className="text-sm text-gray-400">
-                Send your Audiobookshelf listening progress to Hardcover. It stays off until you turn it on.
+                Send your Audiobookshelf reading progress to Hardcover. It stays off until you turn it on.
               </p>
             </div>
             <Toggle checked={reading.enabled} onChange={setReadingSync} />

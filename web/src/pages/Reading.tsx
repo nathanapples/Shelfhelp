@@ -47,7 +47,7 @@ const rq = (path: string) => (READER ? `${path}${path.includes("?") ? "&" : "?"}
 /** One line under the tabs saying what each one holds. */
 const TAB_HELP: Record<Tab, string> = {
   waiting: "Matched books with a change ready for Hardcover. Nothing is sent until you send it.",
-  synced: "Hardcover already matches your listening, or was left as is because the book is already Read there.",
+  synced: "Hardcover already matches your reading, or was left as is because the book is already Read there.",
   issues: "Books that won't be synced until something changes. Open one to fix it.",
   all: "Every Audiobookshelf book you've started or finished.",
   history: "Everything sent to Hardcover, newest first. Any change can be undone.",
@@ -136,7 +136,7 @@ function ProgressBar({ book, className = "" }: { book: ReadingBook; className?: 
 }
 
 function absLine(b: ReadingBook) {
-  return b.isFinished ? `Finished${b.finishedAt ? ` ${shortDate(b.finishedAt)}` : ""}` : `${Math.round(b.progress)}% listened`;
+  return b.isFinished ? `Finished${b.finishedAt ? ` ${shortDate(b.finishedAt)}` : ""}` : `${Math.round(b.progress)}% read`;
 }
 
 function hcLine(b: ReadingBook) {
@@ -203,11 +203,11 @@ function ReadingCard({ book, onOpen }: { book: ReadingBook; onOpen: () => void }
             </span>
           ) : book.heldReason === "threshold" ? (
             <span className="rounded-full border border-sky-500 bg-sky-600/90 px-2 text-[10px] font-semibold uppercase leading-5 tracking-wider text-white shadow-md">
-              {(book.syncAction ?? "Under minimum").replace(/ listened$/, "")}
+              {(book.syncAction ?? "Under minimum").replace(/ (listened|read)$/, "")}
             </span>
           ) : (
             <span className="rounded-full border border-purple-600 bg-purple-600/80 px-2 text-[10px] font-semibold uppercase leading-5 tracking-wider text-white shadow-md">
-              {book.isFinished ? "Finished" : "Listening"}
+              {book.isFinished ? "Finished" : "Reading"}
             </span>
           )}
           <StateDot book={book} />
@@ -467,7 +467,7 @@ function ReadingModal({ book, enabled, onClose, onChanged }: { book: ReadingBook
           <div className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-gray-400">
             <span>{absLine(book)}</span>
             {book.startedAt && <span>Started {shortDate(book.startedAt)}</span>}
-            {!book.isFinished && book.lastUpdate && <span>Last listened {timeAgo(new Date(book.lastUpdate).toISOString())}</span>}
+            {!book.isFinished && book.lastUpdate && <span>Last read {timeAgo(new Date(book.lastUpdate).toISOString())}</span>}
             {duration(book.duration) && <span>{duration(book.duration)}</span>}
             {book.asin && <span>ASIN {book.asin}</span>}
             <AbsLink itemId={book.absItemId} libraryId={book.libraryId} />
@@ -700,7 +700,7 @@ function HistoryList({ onUndone }: { onUndone: () => void }) {
                     ? "This sets the book back to the edition it had on Hardcover before."
                   : "This sets your Hardcover progress (and any reading dates it changed) back to what they were."}
           </p>
-          <p className="mt-2 text-sm text-gray-400">It won't be sent again unless your listening progress changes.</p>
+          <p className="mt-2 text-sm text-gray-400">It won't be sent again unless your reading progress changes.</p>
         </Modal>
       )}
     </>
@@ -794,7 +794,7 @@ function ReadingSettings({ onClose, onSaved }: { onClose: () => void; onSaved: (
           )}
           {row(
             "Minimum progress",
-            "Books with less than this listened aren't synced. Finished books always are.",
+            "Books with less than this read aren't synced. Finished books always are.",
             <div className="flex items-center gap-2">
               <input
                 className="input w-20 text-right"
@@ -948,7 +948,7 @@ export default function ReadingPage() {
         {readerName}
       </PageTitle>
       <p className="-mt-3 mb-6 max-w-3xl text-sm text-gray-400">
-        Your Audiobookshelf listening progress, sent to Hardcover.
+        Your Audiobookshelf reading progress, sent to Hardcover.
         {data.enabled && (data.autoSend ? " Changes are sent automatically." : " Nothing is sent until you send it.")}
       </p>
       {!data.reader.hasHardcover && (
@@ -972,7 +972,7 @@ export default function ReadingPage() {
       )}
 
       {c.total === 0 ? (
-        <Empty icon={<BookOpenIcon className="h-16 w-16" />} title={data.running ? "Looking for progress..." : "No listening progress yet"}>
+        <Empty icon={<BookOpenIcon className="h-16 w-16" />} title={data.running ? "Looking for progress..." : "No reading progress yet"}>
           Books you've started in Audiobookshelf show up here.
         </Empty>
       ) : (
@@ -981,7 +981,7 @@ export default function ReadingPage() {
             <Stat
               label="With progress"
               value={c.total - countOf("under") - dnf.length}
-              sub={`${c.listening - countOf("under") - dnf.filter((b) => !b.isFinished).length} listening, ${c.finished - dnf.filter((b) => b.isFinished).length} finished`}
+              sub={`${c.listening - countOf("under") - dnf.filter((b) => !b.isFinished).length} reading, ${c.finished - dnf.filter((b) => b.isFinished).length} finished`}
               onClick={() => setTab("all")}
             />
             <Stat label="In sync" value={countOf("synced")} sub={`of ${c.matched - dnf.length - data.books.filter((b) => b.matchStatus === "matched" && cardState(b).key === "under").length} matched`} accent="text-green-400" onClick={() => setTab("synced")} />
