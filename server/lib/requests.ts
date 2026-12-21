@@ -206,7 +206,7 @@ function summarize(b: SdkBook): HcSummary {
 export async function hardcoverBook(ref: { id?: number; slug?: string }): Promise<HcSummary | null> {
   const hc = hardcover();
   if (ref.id) {
-    const [b] = await hc.books.getMany([ref.id]);
+    const [b] = (await hc.books.getMany([ref.id])).items;
     return b ? summarize(b as unknown as SdkBook) : null;
   }
   if (ref.slug) {

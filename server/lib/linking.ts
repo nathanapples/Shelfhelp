@@ -11,7 +11,8 @@ import { db, json, tx } from "./db.js";
 import { getItems, idLinks, libraryIndex, libraryItems, refreshLibrary, rejectedPairs } from "./library.js";
 import { judge, matchBook, scoreCandidate, type Status } from "./matcher.js";
 import { automaticEdition, findCandidates, isAudio, onReadingMatched, pickedEdition, shelfCovers, toHcBook, view, type HcBookView } from "./reading.js";
-import { asinMappings, bookEditions, editionAsins, editionName } from "./hardcover.js";
+import { asinMappings, assertBudget, bookEditions, editionAsins, editionName } from "./hardcover.js";
+import { spreadFor } from "./normalize.js";
 import { getSettings, isConfigured } from "./settings.js";
 import { log } from "./activity.js";
 import { currentJob, finishJob, startJob, step } from "./progress.js";
@@ -19,6 +20,8 @@ import { currentJob, finishJob, startJob, step } from "./progress.js";
 const JOB = "library";
 /** Look again after this long, in case Hardcover added or fixed the book. */
 const SEARCH_AGAIN_MS = 30 * 24 * 3600_000;
+/** Re-searches are spread over a further week per book, so a whole library never comes due on one day. */
+const SEARCH_SPREAD_MS = 7 * 24 * 3600_000;
 /** Time between Hardcover searches. */
 const PACE_MS = Number(process.env.LINK_PACE_MS ?? 1200);
 
@@ -201,8 +204,10 @@ async function run(force: boolean, fresh: boolean): Promise<string> {
       const key = `${item.title}|${item.authors.join(",")}|${item.asin ?? ""}|${item.isbn ?? ""}|${strictness}`;
       const prev = existing.get(item.id);
       const age = prev?.searched_at ? Date.now() - Date.parse(prev.searched_at) : Infinity;
-      if (!force && prev?.searched_key === key && age < SEARCH_AGAIN_MS && prev.source === "auto") continue;
+      if (!force && prev?.searched_key === key && age < SEARCH_AGAIN_MS + spreadFor(item.id, SEARCH_SPREAD_MS) && prev.source === "auto") continue;
 
+      // Stops the run (nothing saved for this book) when Hardcover's limit is used up or nearly so.
+      assertBudget();
       const candidates = await findCandidates(item);
       searched++;
       const ranked = candidates

@@ -1,8 +1,9 @@
-import { HardcoverClient, type RateLimitState, type CachedContributor, type CachedFeaturedSeries, type CachedImage } from "@hardcover/sdk";
+import { HardcoverClient, RateLimitError, fetchTransport, type Transport, type RateLimitState, type CachedContributor, type CachedFeaturedSeries, type CachedImage } from "@hardcover/sdk";
 import { config } from "./config.js";
 import { getSettings } from "./settings.js";
 import { isbnForms, seriesNumber } from "./normalize.js";
 import { oauthUserId, sessionFor } from "./hcauth.js";
+import { log } from "./activity.js";
 
 const clients = new Map<string, HardcoverClient>();
 
@@ -32,6 +33,111 @@ export async function hardcoverUsage(token: string, probe = false) {
 }
 
 /**
+ * Hardcover bans clients that keep sending after a 429, so after one Shelfhelp
+ * holds every request with that token until Retry-After has passed. A short
+ * wait (the per-minute allowance) is waited out; a long one (the daily limit)
+ * fails at once with HardcoverPausedError, without asking Hardcover.
+ */
+const holds = new Map<string, number>();
+const LONG_WAIT_S = 120;
+
+/** Hardcover's daily limit is used up for this token, so Shelfhelp isn't asking it. */
+export class HardcoverPausedError extends Error {
+  constructor(
+    readonly until: number,
+    what = "Hardcover's daily limit is used up",
+  ) {
+    super(`${what}. Shelfhelp will ask Hardcover again after ${new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`);
+    this.name = "HardcoverPausedError";
+  }
+}
+
+/** True for errors that mean "stop asking Hardcover for now": a 429 or a held token. */
+export function isRateLimited(err: unknown): boolean {
+  return err instanceof HardcoverPausedError || err instanceof RateLimitError;
+}
+
+/** When a long hold on this token ends (ms), or null when Hardcover can be asked now. */
+export function heldUntil(token = getSettings().hardcoverToken): number | null {
+  const until = token ? holds.get(token) : undefined;
+  if (!until || until <= Date.now()) return null;
+  return until - Date.now() > LONG_WAIT_S * 1000 || dailySpent(token) ? until : null;
+}
+
+function dailySpent(token: string) {
+  return usage.get(token)?.state.daily?.remaining === 0;
+}
+
+/** Queries Hardcover refused (e.g. its query analyzer), logged once an hour each. */
+const refusedLogged = new Map<string, number>();
+
+function guardedTransport(token: string): Transport {
+  const inner = fetchTransport();
+  return {
+    async send(request) {
+      const until = holds.get(token);
+      if (until && until > Date.now()) {
+        if (until - Date.now() > LONG_WAIT_S * 1000 || dailySpent(token)) throw new HardcoverPausedError(until);
+        await new Promise((r) => setTimeout(r, until - Date.now()));
+      }
+      const res = await inner.send(request);
+      if (res.status === 429) {
+        const after = Number(res.headers["retry-after"]);
+        const seconds = Number.isFinite(after) && after > 0 ? after : 60;
+        const next = Date.now() + seconds * 1000;
+        if (next > (holds.get(token) ?? 0)) holds.set(token, next);
+        if (seconds > LONG_WAIT_S) log("warn", `Hardcover's rate limit was reached. Shelfhelp stops asking Hardcover with this key for ${Math.ceil(seconds / 60)} minutes.`);
+      } else if (res.status === 200 && res.body.includes('"errors"')) {
+        noteRefused(request.body, res.body);
+      }
+      return res;
+    },
+  };
+}
+
+function noteRefused(requestBody: string, responseBody: string) {
+  try {
+    const { operationName } = JSON.parse(requestBody) as { operationName?: string };
+    const { errors } = JSON.parse(responseBody) as { errors?: { message?: string }[] };
+    if (!errors?.length) return;
+    const name = operationName || "a query";
+    const last = refusedLogged.get(name) ?? 0;
+    if (Date.now() - last < 3600_000) return;
+    refusedLogged.set(name, Date.now());
+    log("warn", `Hardcover refused ${name}: ${errors.map((e) => e.message).filter(Boolean).join("; ").slice(0, 300)}`);
+  } catch {
+    // Not JSON: the SDK reports it.
+  }
+}
+
+/** Below this share of the daily limit, background jobs stop so the app itself keeps working. */
+const RESERVE = 0.15;
+
+/**
+ * Throws when background work shouldn't use Hardcover now: a token is held after
+ * a 429, or less than 15% of its daily limit is left. Jobs call this before each
+ * lookup, so they stop cleanly and pick up again on a later run.
+ */
+export function assertBudget(...tokens: (string | undefined | null)[]) {
+  for (const token of new Set(tokens.length ? tokens : [getSettings().hardcoverToken])) {
+    if (!token) continue;
+    const until = heldUntil(token);
+    if (until) throw new HardcoverPausedError(until);
+    const hit = usage.get(token);
+    const daily = hit?.state.daily;
+    if (!hit || daily?.limit == null || daily.remaining == null) continue;
+    const resetAt = hit.at + (daily.resetSeconds ?? 0) * 1000;
+    if (daily.resetSeconds != null && resetAt <= Date.now()) continue;
+    if (daily.remaining < daily.limit * RESERVE) {
+      throw new HardcoverPausedError(
+        daily.resetSeconds != null ? resetAt : Date.now() + 3600_000,
+        `Paused to save Hardcover's daily limit (${daily.remaining} of ${daily.limit} left)`,
+      );
+    }
+  }
+}
+
+/**
  * A Hardcover client. With no token, the server's own key from Settings (shared
  * data only). A reader's token is either a pasted key or `oauth:<userId>` for
  * someone who signed in with Hardcover, whose tokens refresh themselves.
@@ -46,6 +152,7 @@ export function hardcover(token = getSettings().hardcoverToken): HardcoverClient
     ...(userId != null ? { auth: sessionFor(userId) } : { token }),
     // Hardcover reports the plan, per-minute allowance and daily usage on each answer.
     onRateLimit: (state) => usage.set(token, { state, at: Date.now() }),
+    transport: guardedTransport(token),
     ...(process.env.HARDCOVER_ENDPOINT ? { endpoint: process.env.HARDCOVER_ENDPOINT } : {}),
     userAgent: `shelfhelp/${config.version}`,
     onWarning: (m) => console.warn(`[hardcover] ${m}`),

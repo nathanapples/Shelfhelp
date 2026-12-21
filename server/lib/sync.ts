@@ -1,6 +1,6 @@
 import { Abs } from "./abs.js";
 import { db, json, tx } from "./db.js";
-import { fetchSource, type ListBook } from "./hardcover.js";
+import { assertBudget, fetchSource, isRateLimited, type ListBook } from "./hardcover.js";
 import { requestSource } from "./requests.js";
 import { tagSource } from "./discover.js";
 import { idLinks, libraryIndex, refreshLibrary, rejectedPairs } from "./library.js";
@@ -286,6 +286,12 @@ export async function syncAll(reason: string) {
   await ensureWantToRead({ sync: false }).catch((err) => log("warn", `Couldn't make Want to Read collections: ${(err as Error).message}`));
   const lists = db.prepare("SELECT id FROM lists WHERE enabled = 1 ORDER BY id").all() as { id: number }[];
   if (!lists.length) return;
+  try {
+    assertBudget();
+  } catch (err) {
+    log("warn", `Collections not synced: ${(err as Error).message}`);
+    return;
+  }
   log("info", `Syncing ${lists.length} list${lists.length === 1 ? "" : "s"} (${reason})`);
   const libraries = new Set<string>();
   for (const { id } of lists) {
@@ -294,8 +300,9 @@ export async function syncAll(reason: string) {
       // Refresh each library once per run.
       await syncList(id, { forceLibrary: !libraries.has(list.abs_library_id) });
       libraries.add(list.abs_library_id);
-    } catch {
+    } catch (err) {
       /* logged in syncList */
+      if (isRateLimited(err)) break;
     }
   }
 }

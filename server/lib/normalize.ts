@@ -229,3 +229,13 @@ const STOP = new Set(["the", "and", "of", "a", "an", "in", "on", "to", "for", "w
 export function indexTokens(title: string): string[] {
   return [...new Set(cleanTitle(title).split(" ").filter((t) => t.length >= 3 && !STOP.has(t)))];
 }
+
+/**
+ * A fixed extra wait per item, from 0 up to `spreadMs`, so items first searched
+ * on the same day don't all come due again on the same later day.
+ */
+export function spreadFor(id: string, spreadMs: number): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 1000) / 1000 * spreadMs;
+}

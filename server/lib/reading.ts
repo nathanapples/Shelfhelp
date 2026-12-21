@@ -12,10 +12,10 @@
 import { UserBookStatus, type LibraryListItem } from "@hardcover/sdk";
 import { Abs, type AbsProgress } from "./abs.js";
 import { db, json, tx } from "./db.js";
-import { asinMappings, authorsOf, bookEditions, editionAsins, editionName, hardcover, searchBooks } from "./hardcover.js";
+import { asinMappings, assertBudget, authorsOf, bookEditions, editionAsins, editionName, hardcover, isRateLimited, searchBooks } from "./hardcover.js";
 import { getItems, refreshLibrary, relookupItem } from "./library.js";
 import { judge, scoreCandidate, type HcBook } from "./matcher.js";
-import { normalizeAsin, seriesNumber } from "./normalize.js";
+import { normalizeAsin, seriesNumber, spreadFor } from "./normalize.js";
 import { getSettings, isConfigured } from "./settings.js";
 import { log } from "./activity.js";
 import { currentJob, finishJob, jobsView, startJob, step } from "./progress.js";
@@ -235,7 +235,7 @@ async function matchAll() {
     const key = `${item.title}|${item.authors.join(",")}|${item.asin ?? ""}|${item.isbn ?? ""}|${strictness}|rules2`;
     const age = row.searched_at ? Date.now() - Date.parse(`${row.searched_at.replace(" ", "T")}Z`) : Infinity;
     const offShelf = row.match_status === "matched" && row.hc_book_id !== null && !shelved.has(row.hc_book_id);
-    const fresh = row.searched_key === key && age < (offShelf ? DAY_MS : SEARCH_AGAIN_MS);
+    const fresh = row.searched_key === key && age < (offShelf ? DAY_MS : SEARCH_AGAIN_MS + spreadFor(row.abs_item_id, SEARCH_SPREAD_MS));
     if (fresh && row.match_source === "auto") {
       const stored = json<(HcCandidate & { id: number })[]>(row.candidates, []);
       const alt = preferShelved(stored, shelved);
@@ -244,7 +244,9 @@ async function matchAll() {
       }
       continue;
     }
-    if (offShelf) await relookupItem(row.abs_item_id).catch(() => {});
+    // Stops matching (nothing saved for this book) when Hardcover's limit is used up or nearly so.
+    assertBudget(getSettings().hardcoverToken, reader().hardcoverToken);
+    if (offShelf) await relookupItem(row.abs_item_id).catch(rethrowRateLimit);
 
     const candidates = await findCandidates(item);
     const ranked = candidates
@@ -271,6 +273,13 @@ function libraryCandidates(itemId: string, matchId: number) {
 }
 
 const DAY_MS = 24 * 3600_000;
+/** Re-searches are spread over two more days per book, so they don't all come due at once. */
+const SEARCH_SPREAD_MS = 2 * DAY_MS;
+
+/** For lookups whose failure can be ignored, except Hardcover's rate limit. */
+function rethrowRateLimit(err: unknown) {
+  if (isRateLimited(err)) throw err;
+}
 const SHELF_NOTE = "using the copy on your Hardcover shelves (Hardcover has more than one entry for this book)";
 
 function saveAuto(
@@ -315,11 +324,11 @@ async function dropVanishedMatches() {
   const ids = [...new Set(matched.map((m) => m.hc_book_id))];
   const alive = new Set<number>();
   for (let i = 0; i < ids.length; i += 500) {
-    for (const b of await hcFor().books.getMany(ids.slice(i, i + 500))) alive.add(b.id);
+    for (const b of (await hcFor().books.getMany(ids.slice(i, i + 500))).items) alive.add(b.id);
   }
   for (const m of matched) {
     if (alive.has(m.hc_book_id)) continue;
-    await relookupItem(m.abs_item_id).catch(() => {});
+    await relookupItem(m.abs_item_id).catch(rethrowRateLimit);
     db.prepare("UPDATE reading SET searched_key = NULL WHERE user_id = ? AND abs_item_id = ?").run(U(), m.abs_item_id);
   }
 }
@@ -342,7 +351,7 @@ async function fillBookDetails() {
     hc_book_id: number;
   }[];
   if (!missing.length) return;
-  const books = await hcFor().books.getMany([...new Set(missing.map((m) => m.hc_book_id))]);
+  const { items: books } = await hcFor().books.getMany([...new Set(missing.map((m) => m.hc_book_id))]);
   const byId = new Map(books.map((b) => [b.id, b]));
   for (const m of missing) {
     const b = byId.get(m.hc_book_id);
@@ -440,7 +449,7 @@ export async function findCandidates(item: { id: string; title: string; authors:
   );
   for (const id of rejected) byId.delete(id);
   if (byId.size) {
-    const books = await hcFor().books.getMany([...byId.keys()]);
+    const { items: books } = await hcFor().books.getMany([...byId.keys()]);
     for (const b of books) {
       const fs = b.cachedFeaturedSeries && "series" in b.cachedFeaturedSeries ? b.cachedFeaturedSeries : null;
       out.set(b.id, {
@@ -474,6 +483,8 @@ export async function findCandidates(item: { id: string; title: string; authors:
       });
     }
   } catch (err) {
+    // A 429 must stop the caller's loop, not look like "no results".
+    if (isRateLimited(err)) throw err;
     log("warn", `Hardcover search failed for "${item.title}": ${(err as Error).message}`);
   }
   return [...out.values()];
@@ -865,6 +876,12 @@ export async function send(ids: string[] | null, library?: Map<number, Entry>) {
       if (p.dates) noteHcDates(r, entry, p.dates);
       sent++;
     } catch (err) {
+      // Out of Hardcover requests: the rest stay waiting for the next run.
+      if (isRateLimited(err)) {
+        log("warn", `Stopped sending reading changes: ${(err as Error).message}`);
+        failed++;
+        break;
+      }
       mark(r, "error", `${p.description}: ${(err as Error).message}`, entry?.statusId ?? null, entry ? currentProgress(entry) : null, false);
       failed++;
     }

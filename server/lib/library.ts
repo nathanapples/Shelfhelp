@@ -1,7 +1,7 @@
 /** The local snapshot of each Audiobookshelf library and its Hardcover ID links. */
 import { Abs, type AbsItemRow } from "./abs.js";
 import { db, json, tx } from "./db.js";
-import { lookupIdentifiers } from "./hardcover.js";
+import { assertBudget, isRateLimited, lookupIdentifiers } from "./hardcover.js";
 import { LibraryIndex, type AbsItem } from "./matcher.js";
 import { normalizeAsin, normalizeIsbn } from "./normalize.js";
 import { log } from "./activity.js";
@@ -71,10 +71,20 @@ async function linkIdentifiers(libraryId: string, job?: string) {
     rebuildLinks(libraryId);
     return;
   }
-  log("info", `Looking up ${asins.size} ASINs and ${isbns.size} ISBNs on Hardcover`);
-  const found = await lookupIdentifiers([...asins], [...isbns], (done, total) =>
-    step(job, "Looking up new ASINs and ISBNs on Hardcover", done, total),
-  );
+  let found: Awaited<ReturnType<typeof lookupIdentifiers>>;
+  try {
+    // Hardcover's limit used up or nearly so: the library still refreshes, and the codes are asked on a later run.
+    assertBudget();
+    log("info", `Looking up ${asins.size} ASINs and ${isbns.size} ISBNs on Hardcover`);
+    found = await lookupIdentifiers([...asins], [...isbns], (done, total) =>
+      step(job, "Looking up new ASINs and ISBNs on Hardcover", done, total),
+    );
+  } catch (err) {
+    if (!isRateLimited(err)) throw err;
+    log("warn", `ASIN and ISBN lookups put off: ${(err as Error).message}`);
+    rebuildLinks(libraryId);
+    return;
+  }
   const now = new Date().toISOString();
   saveAnswers([...asins].map((a) => `asin:${a}`), [...isbns].map((i) => `isbn:${i}`), found, now);
   rebuildLinks(libraryId);

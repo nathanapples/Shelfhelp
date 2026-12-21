@@ -405,7 +405,7 @@ async function continueSeries(userId: number, limit: number): Promise<HcSummary[
   const recent = shelf.filter((r) => r.status === 3 || r.status === 2).slice(0, 60).map((r) => r.book_id);
   if (!recent.length) return [];
   const hc = hardcover();
-  const books = await hc.books.getMany(recent);
+  const { items: books } = await hc.books.getMany(recent);
   const order = new Map(recent.map((id, i) => [id, i]));
   const series = new Map<number, { at: number; maxPos: number }>();
   for (const b of books as unknown as { id: number; cachedFeaturedSeries?: { series?: { id?: number }; position?: number | string | null } | null }[]) {
@@ -721,7 +721,7 @@ async function fetchRow(key: string, userId: number, L: number, range: TagRange,
       // so the row is full whether owned books are shown or hidden.
       const pick = mixOwned(ids.map((id) => ({ id, absItemId: have.get(id) ?? null })), L / 2).map((b) => b.id);
       if (!pick.length) return [];
-      const books = await cached(`want:${pick.join(",")}`, async () => (await hc().books.getMany(pick)).map(summarizeBook));
+      const books = await cached(`want:${pick.join(",")}`, async () => (await hc().books.getMany(pick)).items.map(summarizeBook));
       const order = new Map(pick.map((id, n) => [id, n]));
       return annotate([...books].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)), userId);
     }

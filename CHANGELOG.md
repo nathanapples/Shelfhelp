@@ -2,6 +2,16 @@
 
 Versions follow [semantic versioning](https://semver.org/). Raising the version in package.json releases it: the build publishes the image, then tags the commit and creates a GitHub release from this file. Each release is a git tag (`v0.2.0`) and a container image tag (`ghcr.io/nathanapples/shelfhelp:0.2.0`, plus `:0.2` for the latest patch of that minor). `:latest` follows `main`.
 
+## 0.38.0 (2026-12-21)
+
+Ready for Hardcover's December API changes (automatic bans for clients that keep going after a rate limit, and lower daily limits).
+
+- When Hardcover says its daily limit is used up, Shelfhelp stops asking Hardcover with that key until the time Hardcover gives, instead of trying every book in turn. Library linking and Reading matching stop there and pick up on a later run, and books are no longer marked "Not found" because a search was refused.
+- Background jobs (Library linking, Reading matching, collection syncs, ASIN and ISBN lookups) pause when less than 15% of the day's Hardcover requests are left, so the rest of Shelfhelp keeps working.
+- Monthly re-checks of Library matches are spread over a week instead of all landing on the same day.
+- If Hardcover refuses one of Shelfhelp's queries (for example with its upcoming query analyzer), the Activity log says which one and why.
+- Hardcover SDK updated to 0.1.3.
+
 ## 0.37.2 (2026-12-17)
 
 - Reading and the reading sync settings say "reading" instead of "listening" (for example "5 reading, 3 finished", "43% read", "Last read"), so they make sense for ebook libraries too.
