@@ -248,6 +248,13 @@ function hardcover(body: { query: string; variables?: Record<string, unknown> },
   }
   if (q.includes("query GetEditionsForBook")) return { editions: [edition(Number(v.bookId))] };
   if (q.includes("query BookEditions")) return { editions: mockEditions(Number(v.bookId)) };
+  if (q.includes("query EditionsOfBooks")) {
+    const ids = v.ids as number[];
+    return {
+      books: ids.map((id) => ({ id, editions: mockEditions(id).sort((a, b) => b.users_count - a.users_count) })),
+      book_mappings: ids.flatMap((id) => (mockMappings[id] ?? []).map((m) => ({ ...m, book_id: id }))),
+    };
+  }
   if (q.includes("query AsinMappings")) return { book_mappings: mockMappings[Number(v.bookId)] ?? [] };
   if (q.includes("query ProviderEditionsByCode")) {
     const codes = new Set((v.codes as string[]) ?? []);

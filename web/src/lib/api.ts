@@ -352,6 +352,8 @@ export interface HcBookRef {
   seriesName: string | null;
   seriesPosition: number | null;
   releaseYear: number | null;
+  /** The edition it stands for here, when known: the Hardcover link opens it. */
+  editionId?: number | null;
 }
 
 export interface MyShelf {
@@ -575,9 +577,10 @@ export interface LinkRow {
   status: LinkStatus;
   source: string | null;
   hcBook: HcBookRef | null;
+  mine: MyShelf | null;
   score: number | null;
   reasons: string[];
-  candidates: (HcBookRef & { score: number; titleSim: number; authorSim: number | null; idVia: string[]; notes: string[] })[];
+  candidates: (HcBookRef & { mine?: MyShelf | null; score: number; titleSim: number; authorSim: number | null; idVia: string[]; notes: string[] })[];
 }
 
 export interface LinkPage {

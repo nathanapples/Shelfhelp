@@ -2,6 +2,14 @@
 
 Versions follow [semantic versioning](https://semver.org/). Raising the version in package.json releases it: the build publishes the image, then tags the commit and creates a GitHub release from this file. Each release is a git tag (`v0.2.0`) and a container image tag (`ghcr.io/nathanapples/shelfhelp:0.2.0`, plus `:0.2` for the latest patch of that minor). `:latest` follows `main`.
 
+## 0.40.1 (2026-12-22)
+
+The Library list shows the right Hardcover cover.
+
+- The Library list now shows the cover of the same Hardcover edition as the popup: the one you picked, or the automatic audiobook edition. It used to show the print cover for many books. The covers are filled in during the first library sync after updating.
+- The Hardcover link on a linked book, in Library and Reading, opens that edition instead of the general book page.
+- The linked book in the Library popup says which of your Hardcover shelves it's on. It always said "Not on your shelves".
+
 ## 0.40.0 (2026-12-22)
 
 Failed requests show up on the Issues page.

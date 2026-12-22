@@ -12,7 +12,7 @@
 import { UserBookStatus, type LibraryListItem } from "@hardcover/sdk";
 import { Abs, type AbsProgress } from "./abs.js";
 import { db, json, tx } from "./db.js";
-import { asinMappings, assertBudget, authorsOf, bookEditions, editionAsins, editionName, hardcover, isRateLimited, searchBooks } from "./hardcover.js";
+import { asinMappings, assertBudget, authorsOf, bookEditions, editionAsins, editionName, hardcover, isRateLimited, searchBooks, type AsinMapping, type HcEdition } from "./hardcover.js";
 import { getItems, refreshLibrary, relookupItem } from "./library.js";
 import { judge, scoreCandidate, type HcBook } from "./matcher.js";
 import { normalizeAsin, seriesNumber, spreadFor } from "./normalize.js";
@@ -702,8 +702,8 @@ async function hardcoverLibrary(): Promise<Map<number, Entry>> {
   const now = new Date().toISOString();
   tx(() => {
     db.prepare("DELETE FROM hc_library WHERE user_id = ?").run(U());
-    const ins = db.prepare("INSERT INTO hc_library (user_id, book_id, entry_id, status, progress, refreshed_at, edition_cover) VALUES (?, ?, ?, ?, ?, ?, ?)");
-    for (const e of out.values()) ins.run(U(), e.bookId, e.id, e.statusId, currentProgress(e), now, editionCover(e));
+    const ins = db.prepare("INSERT INTO hc_library (user_id, book_id, entry_id, status, progress, refreshed_at, edition_cover, edition_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+    for (const e of out.values()) ins.run(U(), e.bookId, e.id, e.statusId, currentProgress(e), now, editionCover(e), e.editionId ?? null);
   });
   return out;
 }
@@ -722,6 +722,15 @@ export function shelfCovers(bookIds: number[], userId = U()): Map<number, string
     .prepare(`SELECT book_id, edition_cover FROM hc_library WHERE user_id = ? AND edition_cover IS NOT NULL AND book_id IN (${bookIds.map(() => "?").join(",")})`)
     .all(userId, ...bookIds) as { book_id: number; edition_cover: string }[];
   return new Map(rows.map((r) => [r.book_id, r.edition_cover]));
+}
+
+/** The editions on a reader's Hardcover shelves, by book, from the last sync. */
+export function shelfEditions(bookIds: number[], userId = U()): Map<number, number> {
+  if (!bookIds.length) return new Map();
+  const rows = db
+    .prepare(`SELECT book_id, edition_id FROM hc_library WHERE user_id = ? AND edition_id IS NOT NULL AND book_id IN (${bookIds.map(() => "?").join(",")})`)
+    .all(userId, ...bookIds) as { book_id: number; edition_id: number }[];
+  return new Map(rows.map((r) => [r.book_id, r.edition_id]));
 }
 
 /** What's on a reader's Hardcover shelves for these books (default: the current reader), from the last sync. */
@@ -763,12 +772,33 @@ export function pickedEdition(itemId: string, bookId: number): EditionPick | nul
  */
 export async function automaticEdition(bookId: number, asin: string | null): Promise<EditionPick | null> {
   const [editions, mappings] = await Promise.all([bookEditions(bookId), asinMappings(bookId).catch(() => [])]);
+  const e = chooseEdition(editions, mappings, asin);
+  return e ? { id: e.id, bookId, name: editionName(e, editionAsins(e, mappings)), coverUrl: e.coverUrl } : null;
+}
+
+export function chooseEdition(editions: HcEdition[], mappings: AsinMapping[], asin: string | null): HcEdition | undefined {
   const want = normalizeAsin(asin);
   const audio = editions.filter((e) => e.format === "audiobook");
-  const hasAsin = (e: (typeof editions)[number]) => editionAsins(e, mappings).some((a) => normalizeAsin(a) === want);
-  let e = want ? (audio.find(hasAsin) ?? editions.find(hasAsin)) : undefined;
-  e ??= audio.find((x) => x.audioSeconds) ?? audio[0];
-  return e ? { id: e.id, bookId, name: editionName(e, editionAsins(e, mappings)), coverUrl: e.coverUrl } : null;
+  const hasAsin = (e: HcEdition) => editionAsins(e, mappings).some((a) => normalizeAsin(a) === want);
+  return (want ? (audio.find(hasAsin) ?? editions.find(hasAsin)) : undefined) ?? audio.find((x) => x.audioSeconds) ?? audio[0];
+}
+
+/** What chooseEdition last gave for a linked book, kept so lists can show it without asking Hardcover. */
+export interface AutoEdition {
+  id: number | null;
+  bookId: number;
+  asin: string | null;
+  coverUrl: string | null;
+  at: string;
+}
+
+/** The edition a linked Audiobookshelf book stands for: the one picked on the Library page, else the automatic one. */
+export function chosenEdition(itemId: string, bookId: number): { id: number | null; coverUrl: string | null } | null {
+  const picked = pickedEdition(itemId, bookId);
+  if (picked) return { id: picked.id, coverUrl: picked.coverUrl ?? null };
+  const row = db.prepare("SELECT hc_auto_edition FROM library_links WHERE abs_item_id = ?").get(itemId) as { hc_auto_edition: string | null } | undefined;
+  const auto = json<AutoEdition | null>(row?.hc_auto_edition ?? null, null);
+  return auto && auto.bookId === bookId ? auto : null;
 }
 
 /** The edition to record when adding a book or setting its first edition. */
@@ -1102,12 +1132,13 @@ export function readingView() {
   }
   const shelves = myShelfStatus([...ids]);
   const covers = shelfCovers([...ids]);
-  // The edition's cover, not Hardcover's book cover (often the print one): the one on your shelf, else the one picked on the Library page.
+  const editions = shelfEditions([...ids]);
+  // The edition's cover, not Hardcover's book cover (often the print one): the one on your shelf, else the Library page's (picked or automatic).
   const hcBookOf = (r: ReadingRow) => {
     const b = json<HcBookView | null>(r.hc_book, null);
     if (!b || !r.hc_book_id) return b;
-    const cover = covers.get(r.hc_book_id) ?? pickedEdition(r.abs_item_id, r.hc_book_id)?.coverUrl;
-    return cover ? { ...b, coverUrl: cover } : b;
+    const chosen = r.match_status === "matched" ? chosenEdition(r.abs_item_id, r.hc_book_id) : null;
+    return { ...b, coverUrl: covers.get(r.hc_book_id) ?? chosen?.coverUrl ?? b.coverUrl, editionId: editions.get(r.hc_book_id) ?? chosen?.id ?? null };
   };
   const books = all
     .map((r) => {

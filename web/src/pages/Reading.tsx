@@ -288,7 +288,7 @@ export function HcRow({
               {book.releaseYear && <span>{book.releaseYear}</span>}
               {book.slug && (
                 <a
-                  href={`https://hardcover.app/books/${book.slug}`}
+                  href={`https://hardcover.app/books/${book.slug}${book.editionId ? `/editions/${book.editionId}` : ""}`}
                   target="_blank"
                   rel="noreferrer"
                   onClick={(e) => e.stopPropagation()}

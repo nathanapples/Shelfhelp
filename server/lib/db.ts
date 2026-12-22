@@ -464,6 +464,13 @@ const migrations: string[] = [
   ALTER TABLE requests ADD COLUMN issue_id INTEGER;
   ALTER TABLE requests ADD COLUMN failure_reported INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  -- The edition Shelfhelp chooses by itself for a linked audiobook (JSON with id, bookId, asin, coverUrl
+  -- and when it was looked up), so the Library list shows the same cover as the popup.
+  ALTER TABLE library_links ADD COLUMN hc_auto_edition TEXT;
+  -- The edition on the reader's Hardcover shelf entry, for links.
+  ALTER TABLE hc_library ADD COLUMN edition_id INTEGER;
+  `,
 ];
 
 db.exec("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)");

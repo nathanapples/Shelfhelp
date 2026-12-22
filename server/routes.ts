@@ -1000,7 +1000,7 @@ export async function routes(app: FastifyInstance) {
 
   // Library links: every Audiobookshelf book matched to Hardcover
   app.get<{ Querystring: { status?: string; q?: string; offset?: string; library?: string } }>("/api/library/links", async (req) =>
-    linkView({ status: req.query.status, q: req.query.q, libraryId: req.query.library || null, offset: Number(req.query.offset) || 0 }),
+    linkView({ status: req.query.status, q: req.query.q, libraryId: req.query.library || null, offset: Number(req.query.offset) || 0, viewerId: req.viewer.user.id }),
   );
 
   app.post<{ Body: { force?: boolean } }>("/api/library/link", async (req, reply) => {
@@ -1092,6 +1092,8 @@ export async function routes(app: FastifyInstance) {
         if (action === "match" && hcBookId) {
           rememberBook(absItemId, hcBook ?? null);
           await decide(hcBookId, item.libraryId, "match", absItemId);
+          // Looks up the edition, so the list shows its cover right away.
+          await editionChoices(absItemId).catch(() => {});
         } else if (before && action === "reset") {
           await decide(before.hc_book_id, before.library_id, "reset");
         }
