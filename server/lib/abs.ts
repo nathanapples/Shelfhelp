@@ -42,6 +42,8 @@ export interface AbsItemRow extends AbsItem {
   updatedAt: number | null;
   addedAt: number | null;
   numAudio: number | null;
+  /** The main ebook file's type, like epub or cbz. */
+  ebookFormat: string | null;
 }
 
 interface RawItem {
@@ -52,6 +54,7 @@ interface RawItem {
   media: {
     duration?: number;
     numAudioFiles?: number;
+    ebookFormat?: string | null;
     metadata: {
       title?: string;
       subtitle?: string | null;
@@ -213,5 +216,6 @@ function toRow(r: RawItem): AbsItemRow {
     updatedAt: r.updatedAt ?? null,
     addedAt: r.addedAt ?? null,
     numAudio: r.media.numAudioFiles ?? null,
+    ebookFormat: r.media.ebookFormat ?? null,
   };
 }

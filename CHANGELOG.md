@@ -2,6 +2,15 @@
 
 Versions follow [semantic versioning](https://semver.org/). Raising the version in package.json releases it: the build publishes the image, then tags the commit and creates a GitHub release from this file. Each release is a git tag (`v0.2.0`) and a container image tag (`ghcr.io/nathanapples/shelfhelp:0.2.0`, plus `:0.2` for the latest patch of that minor). `:latest` follows `main`.
 
+## 0.42.0 (2026-12-22)
+
+The book popup shows which formats you own.
+
+- The green badge at the top now names the format: "Have audiobook", "Have ebook" or "Have comic", one for each, and each opens that copy in Audiobookshelf.
+- Every copy under In your Audiobookshelf has a tag with its format. One Audiobookshelf book that holds both audio and an ebook gets both tags.
+- The Audiobook and Ebook request buttons have a check mark when you already have that format, and the yellow note says which one you have. It used to call a book you only had as an ebook an audiobook.
+- The Hardcover shelf a book is on, like Want to Read, is now plain text, so it no longer looks like a button. "Not on your shelves" is gone.
+
 ## 0.41.0 (2026-12-22)
 
 Automatic matching prefers English, and ebooks no longer get the audiobook edition.

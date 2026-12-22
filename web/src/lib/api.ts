@@ -539,6 +539,8 @@ export interface DiscoverBook extends SearchHit {
   addedAt?: number;
 }
 
+export type OwnedFormat = "audiobook" | "ebook" | "comic";
+
 export interface LibraryItemView {
   id: string;
   libraryId?: string;
@@ -553,6 +555,8 @@ export interface LibraryItemView {
   isbn?: string | null;
   publishedYear?: number | null;
   numAudio?: number | null;
+  /** What this item holds; one item can have both audio and an ebook file. */
+  formats?: OwnedFormat[];
 }
 
 export interface Similar {

@@ -478,6 +478,18 @@ export function applyDecision(itemId: string, action: "match" | "ignore" | "miss
   });
 }
 
+export type OwnedFormat = "audiobook" | "ebook" | "comic";
+
+/**
+ * Which formats an Audiobookshelf item holds. One item can have both audio and an ebook file.
+ * Without audio it counts as an ebook even when the file type isn't known.
+ */
+export function ownedFormats(i: { duration?: number | null; numAudio?: number | null; ebookFormat?: string | null }): OwnedFormat[] {
+  const audio = (i.duration ?? 0) > 0 || (i.numAudio ?? 0) > 0;
+  const text: OwnedFormat = /^cb[zrt7]$/i.test(i.ebookFormat ?? "") ? "comic" : "ebook";
+  return [...(audio ? (["audiobook"] as const) : []), ...(i.ebookFormat || !audio ? [text] : [])];
+}
+
 /**
  * What Audiobookshelf has that looks like this Hardcover book: items linked
  * to it, then close title and author matches.
@@ -513,7 +525,7 @@ export function similarInLibrary(book: { id: number; title: string; subtitle?: s
   const itemView = (id: string) => {
     const i = items.get(id);
     return i
-      ? { id: i.id, libraryId: i.libraryId, title: i.title, subtitle: i.subtitle, authors: i.authors, narrators: i.narrators, series: i.series, duration: i.duration, coverUrl: `/api/abs/cover/${i.id}`, numAudio: i.numAudio }
+      ? { id: i.id, libraryId: i.libraryId, title: i.title, subtitle: i.subtitle, authors: i.authors, narrators: i.narrators, series: i.series, duration: i.duration, coverUrl: `/api/abs/cover/${i.id}`, numAudio: i.numAudio, formats: ownedFormats(i) }
       : null;
   };
   return {

@@ -35,6 +35,7 @@ import {
 } from "../lib/api";
 import { jobStarted, useApi, useDebounced, useJobs } from "../lib/hooks";
 import { JobProgress } from "../components/JobProgress";
+import { ShelfStatus } from "../components/WantToRead";
 import { Cover, Empty, ErrorBlock, LoadingBlock, Modal, PageTitle, ScoreBar, Spinner, Tabs, Toggle, useCoverRatio } from "../components/ui";
 import { useToast } from "../components/toast";
 
@@ -240,17 +241,6 @@ function Stat({ label, value, sub, accent, onClick }: { label: string; value: nu
   );
 }
 
-function ShelfBadge({ mine }: { mine: MyShelf | null | undefined }) {
-  if (!mine) return <span className="badge badge-dark">Not on your shelves</span>;
-  const color = mine.status === 3 ? "badge-success" : mine.status === 2 ? "badge-default" : mine.status === 5 ? "badge-danger" : "badge-dark";
-  return (
-    <span className={`badge ${color}`}>
-      {mine.statusName}
-      {mine.status === 2 && mine.progress != null ? ` ${Math.round(mine.progress)}%` : ""}
-    </span>
-  );
-}
-
 export function HcRow({
   book,
   candidate,
@@ -275,9 +265,11 @@ export function HcRow({
           <div className="min-w-0">
             <div className="truncate font-semibold text-white">{book.title}</div>
             <div className="truncate text-sm text-gray-300">{book.authors.join(", ") || "No author"}</div>
-            <div className="my-1">
-              <ShelfBadge mine={mine} />
-            </div>
+            {mine && (
+              <div className="my-1">
+                <ShelfStatus name={mine.statusName} progress={mine.status === 2 ? mine.progress : null} />
+              </div>
+            )}
             <div className="flex flex-wrap gap-x-3 text-xs text-gray-400">
               {book.seriesName && (
                 <span>

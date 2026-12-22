@@ -477,6 +477,10 @@ const migrations: string[] = [
     WHERE source = 'auto' AND status = 'matched' AND json_valid(candidates)
       AND (SELECT COUNT(*) FROM json_each(candidates) c WHERE json_extract(c.value, '$.score') >= score - 5) > 1;
   `,
+  `
+  -- The ebook file's type in Audiobookshelf (epub, cbz...), so owned books can say which formats they are.
+  ALTER TABLE abs_items ADD COLUMN ebook_format TEXT;
+  `,
 ];
 
 db.exec("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)");

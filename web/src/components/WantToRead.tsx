@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { BookmarkIcon as BookmarkSolidIcon } from "@heroicons/react/20/solid";
 import { BookmarkIcon } from "@heroicons/react/24/outline";
 import { api } from "../lib/api";
 import { useToast } from "./toast";
@@ -30,3 +31,11 @@ export function useWantToRead(bookId: number, title: string, shelf: Shelf) {
 }
 
 export const WantIcon = ({ className = "h-4 w-4" }: { className?: string }) => <BookmarkIcon className={className} />;
+
+/** The Hardcover shelf a book is already on. Plain text on purpose: a pill looked like the Want to Read button. */
+export const ShelfStatus = ({ name, progress }: { name: string; progress?: number | null }) => (
+  <span className="inline-flex items-center gap-1 text-xs leading-5 text-gray-400">
+    <BookmarkSolidIcon className="h-3.5 w-3.5 text-gray-500" />
+    Hardcover shelf: <span className="font-medium text-gray-200">{name}{progress != null ? ` ${Math.round(progress)}%` : ""}</span>
+  </span>
+);

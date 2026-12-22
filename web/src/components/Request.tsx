@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { StarIcon } from "@heroicons/react/20/solid";
+import { CheckCircleIcon as CheckCircleSolidIcon, StarIcon } from "@heroicons/react/20/solid";
 import { Link, useLocation } from "react-router-dom";
 import {
   ArrowDownTrayIcon,
@@ -13,8 +13,8 @@ import {
   SpeakerWaveIcon,
 } from "@heroicons/react/24/outline";
 import { IssueThread, ReportIssue } from "./Issues";
-import { WantIcon, useWantToRead } from "./WantToRead";
-import { absItemUrl, api, duration, tagLink, type HcEdition, type Issue, type Similar, type Format, type RequestFormat, type RequestMap, type RequestOutcome, type RequestStatus } from "../lib/api";
+import { ShelfStatus, WantIcon, useWantToRead } from "./WantToRead";
+import { absItemUrl, api, duration, tagLink, type HcEdition, type Issue, type Similar, type Format, type LibraryItemView, type OwnedFormat, type RequestFormat, type RequestMap, type RequestOutcome, type RequestStatus } from "../lib/api";
 import { Cover, Modal, Spinner } from "./ui";
 import { useToast } from "./toast";
 
@@ -28,6 +28,36 @@ export const requestMeta: Record<RequestStatus, { label: string; badge: string; 
 };
 
 export const formatLabel: Record<Format, string> = { audiobook: "Audiobook", ebook: "Ebook" };
+
+const ownedMeta: Record<OwnedFormat, { label: string; icon: React.ComponentType<{ className?: string }>; tag: string }> = {
+  audiobook: { label: "Audiobook", icon: SpeakerWaveIcon, tag: "bg-sky-900/60 text-sky-200 ring-sky-700" },
+  ebook: { label: "Ebook", icon: BookOpenIcon, tag: "bg-amber-900/50 text-amber-200 ring-amber-700" },
+  comic: { label: "Comic", icon: BookOpenIcon, tag: "bg-pink-900/50 text-pink-200 ring-pink-700" },
+};
+
+/** The formats Audiobookshelf has of a book, each with the link to its first copy. */
+export type OwnedCopies = Partial<Record<OwnedFormat, string | null>>;
+
+function ownedCopies(items: LibraryItemView[]): OwnedCopies {
+  const out: OwnedCopies = {};
+  for (const f of ["audiobook", "ebook", "comic"] as const) {
+    const item = items.find((i) => i.formats?.includes(f));
+    if (item) out[f] = absItemUrl(item.id, item.libraryId);
+  }
+  return out;
+}
+
+/** Whether a requestable format is owned. A comic is requested as an ebook. */
+const ownsFormat = (owned: OwnedCopies, f: Format) => f in owned || (f === "ebook" && "comic" in owned);
+
+function FormatTag({ format }: { format: OwnedFormat }) {
+  const { label, icon: Icon, tag } = ownedMeta[format];
+  return (
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-semibold ring-1 ${tag}`}>
+      <Icon className="h-3.5 w-3.5" /> {label}
+    </span>
+  );
+}
 
 export function RequestBadge({ format, status, progress }: { format?: Format; status: RequestStatus; progress?: number | null }) {
   const m = requestMeta[status];
@@ -139,11 +169,14 @@ function EditionPicker({
 /** Format choice, current request status and the Request button. */
 export function RequestControls({
   book,
+  owned,
   enabled,
   defaultFormat,
   onDone,
 }: {
   book: RequestableBook;
+  /** The formats Audiobookshelf has; null while that's being checked. */
+  owned: OwnedCopies | null;
   enabled: boolean;
   defaultFormat: RequestFormat;
   onDone?: (outcomes: RequestOutcome[]) => void;
@@ -174,6 +207,8 @@ export function RequestControls({
   }, [advanced, editions, book.id]);
   const existing = book.requests ?? {};
   const wanted: Format[] = format === "both" ? ["audiobook", "ebook"] : [format];
+  const have = owned ? wanted.filter((f) => ownsFormat(owned, f)) : [];
+  const missing = wanted.filter((f) => !have.includes(f));
   const already = wanted.filter((f) => existing[f] && existing[f]!.status !== "failed");
 
   if (!enabled) {
@@ -248,6 +283,9 @@ export function RequestControls({
             >
               {Icon && <Icon className="h-4 w-4" />}
               {label}
+              {owned && id !== "both" && ownsFormat(owned, id) && (
+                <CheckCircleSolidIcon className="h-4 w-4 text-green-400" title="In your Audiobookshelf" aria-label="in your Audiobookshelf" />
+              )}
             </button>
           ))}
         </div>
@@ -286,8 +324,11 @@ export function RequestControls({
           </div>
         )}
       </div>
-      {book.absItemId && wanted.includes("audiobook") && (
-        <p className="text-xs text-yellow-300">This audiobook is already in Audiobookshelf. See below.</p>
+      {have.length > 0 && (
+        <p className="text-xs text-yellow-300">
+          You already have the {have.map((f) => formatLabel[f].toLowerCase()).join(" and the ")} in Audiobookshelf.
+          {missing.length > 0 && ` You don't have the ${formatLabel[missing[0]].toLowerCase()} yet.`}
+        </p>
       )}
       {book.hasAudiobook === false && wanted.includes("audiobook") && (
         <p className="text-xs text-gray-400">Hardcover doesn't list an audiobook edition, so Chaptarr may not find one.</p>
@@ -306,8 +347,8 @@ export function InLibrary({
   book: RequestableBook;
   admin: boolean;
   onLinked?: () => void;
-  /** Called with whether Audiobookshelf has this book (and the first copy's link), each time it's checked. */
-  onOwned?: (owned: boolean, link: string | null) => void;
+  /** Called with the formats Audiobookshelf has of this book, each time it's checked. */
+  onOwned?: (owned: OwnedCopies) => void;
 }) {
   const toast = useToast();
   const [data, setData] = useState<Similar | null>(null);
@@ -318,8 +359,7 @@ export function InLibrary({
     api<Similar>(`/library/similar?${q}`)
       .then((d) => {
         setData(d);
-        const first = d.confirmed[0]?.item;
-        onOwned?.(d.confirmed.length > 0, first ? absItemUrl(first.id, first.libraryId) : null);
+        onOwned?.(ownedCopies(d.confirmed.map((c) => c.item)));
       })
       .catch((e) => setError((e as Error).message));
   };
@@ -414,6 +454,7 @@ export function InLibrary({
           <li key={item.id} className="flex items-center gap-3 rounded-lg bg-green-900/20 p-2 ring-1 ring-green-800">
             <Cover src={item.coverUrl} alt={item.title} auto="square" className="w-12 flex-shrink-0 rounded" />
             <div className="min-w-0 flex-1 text-sm">
+              <div className="mb-1 flex flex-wrap gap-1">{item.formats?.map((f) => <FormatTag key={f} format={f} />)}</div>
               <div className="truncate font-semibold text-white">{item.title}</div>
               <div className="truncate text-gray-400">
                 {[item.authors.join(", "), item.narrators.length ? `read by ${item.narrators.join(", ")}` : null, duration(item.duration)].filter(Boolean).join(" · ")}
@@ -448,6 +489,7 @@ export function InLibrary({
           <li key={s.absItemId} className="flex items-center gap-3 rounded-lg bg-gray-900/50 p-2 ring-1 ring-gray-700">
             <Cover src={s.item.coverUrl} alt={s.item.title} auto="square" className="w-12 flex-shrink-0 rounded" />
             <div className="min-w-0 flex-1 text-sm">
+              <div className="mb-1 flex flex-wrap gap-1">{s.item.formats?.map((f) => <FormatTag key={f} format={f} />)}</div>
               <div className="truncate font-semibold text-white">{s.item.title}</div>
               <div className="truncate text-gray-400">
                 {[s.item.authors.join(", "), duration(s.item.duration), s.titleSim >= 0.6 ? "similar title" : "same author, different title"].filter(Boolean).join(" · ")}
@@ -591,7 +633,7 @@ function Description({ bookId }: { bookId: number }) {
 /** Which of your Hardcover shelves the book is on, or a Want to Read button. */
 function ShelfBadge({ book, hardcover }: { book: RequestableBook; hardcover: boolean }) {
   const want = useWantToRead(book.id, book.title, book.mine);
-  if (want.onShelf) return <span className="badge badge-dark">Hardcover: {want.onShelf}</span>;
+  if (want.onShelf) return <ShelfStatus name={want.onShelf} />;
   if (!hardcover) return null;
   return (
     <button type="button" onClick={want.add} disabled={want.busy} className="badge badge-dark inline-flex items-center gap-1 hover:text-white">
@@ -619,11 +661,9 @@ export function RequestModal({
   onClose: () => void;
   onDone?: (outcomes: RequestOutcome[]) => void;
 }) {
-  const [owned, setOwned] = useState<boolean | null>(null);
-  const [absUrl, setAbsUrl] = useState<string | null>(null);
+  const [owned, setOwned] = useState<OwnedCopies | null>(null);
   useEffect(() => {
     setOwned(null);
-    setAbsUrl(null);
   }, [book?.id]);
   // Following a link out of the popup (a genre, a mood) closes it, even when the new page reuses this one.
   const location = useLocation();
@@ -634,7 +674,6 @@ export function RequestModal({
   }, [location.key, book]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!book) return null;
   const hcUrl = book.slug ? `https://hardcover.app/books/${book.slug}` : null;
-  const shown = { ...book, absItemId: owned === null ? book.absItemId : owned ? (book.absItemId ?? "yes") : null };
   return (
     <Modal open onClose={onClose} backdrop={book.coverUrl} size="max-w-2xl">
       <div className="flex flex-col gap-5 pt-6 sm:flex-row">
@@ -668,14 +707,21 @@ export function RequestModal({
             </div>
           )}
           <div className="mt-3 flex flex-wrap gap-2">
-            {shown.absItemId &&
-              (absUrl ? (
-                <a href={absUrl} target="_blank" rel="noreferrer" className="badge badge-success inline-flex cursor-pointer items-center gap-1 hover:text-white">
-                  In Audiobookshelf <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" />
-                </a>
-              ) : (
-                <span className="badge badge-success">In Audiobookshelf</span>
-              ))}
+            {!owned && book.absItemId && <span className="badge badge-success">In Audiobookshelf</span>}
+            {owned &&
+              (Object.entries(owned) as [OwnedFormat, string | null][]).map(([f, url]) => {
+                const { label, icon: Icon } = ownedMeta[f];
+                const title = `${label} in your Audiobookshelf`;
+                return url ? (
+                  <a key={f} href={url} title={title} target="_blank" rel="noreferrer" className="badge badge-success inline-flex cursor-pointer items-center gap-1 hover:text-white">
+                    <Icon className="h-3.5 w-3.5" /> Have {label.toLowerCase()} <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" />
+                  </a>
+                ) : (
+                  <span key={f} title={title} className="badge badge-success">
+                    <Icon className="h-3.5 w-3.5" /> Have {label.toLowerCase()}
+                  </span>
+                );
+              })}
             <ShelfBadge book={book} hardcover={hardcover} />
             {hcUrl && (
               <a href={hcUrl} target="_blank" rel="noreferrer" className="badge badge-dark inline-flex items-center gap-1 hover:text-white">
@@ -685,7 +731,7 @@ export function RequestModal({
           </div>
           <Description bookId={book.id} />
           <div className="mt-5">
-            <RequestControls book={shown} enabled={enabled} defaultFormat={defaultFormat} onDone={onDone} />
+            <RequestControls book={book} owned={owned} enabled={enabled} defaultFormat={defaultFormat} onDone={onDone} />
           </div>
         </div>
       </div>
@@ -693,10 +739,7 @@ export function RequestModal({
         <InLibrary
           book={book}
           admin={admin}
-          onOwned={(o, link) => {
-            setOwned(o);
-            setAbsUrl(link);
-          }}
+          onOwned={setOwned}
         />
         <BookIssues book={book} admin={admin} />
       </div>

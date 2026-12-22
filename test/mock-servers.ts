@@ -108,7 +108,9 @@ const items = [
   { id: "li_13", title: "A Princess of Mars", authorName: "Edgar Rice Burroughs, Frank Schoonover" },
   { id: "li_14", title: "The Adventures of Tom Sawyer", authorName: "Mark Twain", seriesName: "Tom Sawyer and Huck Finn #1" },
   { id: "li_15", title: "The Secret Garden", authorName: "Frances Hodgson Burnett" },
-  { id: "li_16", title: "The Jewel of Seven Stars", authorName: "Bram Stoker" },
+  { id: "li_16", title: "The Jewel of Seven Stars", authorName: "Bram Stoker", duration: 0, ebookFormat: "epub" },
+  // The ebook of li_1, so a book can be owned in two formats.
+  { id: "li_17", title: "Frankenstein", authorName: "Mary Shelley", duration: 0, ebookFormat: "epub" },
 ];
 
 const seriesId = (name: string) => 3000 + [...new Set(books.filter((b) => b.series).map((b) => b.series![0]))].indexOf(name);
@@ -591,7 +593,7 @@ const kidsItems: (typeof items)[number][] = [
   { id: "lk_1", title: "The Velveteen Rabbit", authorName: "Margery Williams" } as (typeof items)[number],
   { id: "lk_2", title: "The Tale of Peter Rabbit", authorName: "Beatrix Potter" } as (typeof items)[number],
   // Only an ebook: no length.
-  { id: "lk_3", title: "The Lost World", authorName: "Arthur Conan Doyle", duration: 0 } as (typeof items)[number],
+  { id: "lk_3", title: "The Lost World", authorName: "Arthur Conan Doyle", duration: 0, ebookFormat: "epub" } as (typeof items)[number],
 ];
 const itemJson = (i: (typeof items)[number]) => ({
   id: i.id,
@@ -601,8 +603,9 @@ const itemJson = (i: (typeof items)[number]) => ({
   addedAt: Date.now() - items.indexOf(i) * 86400_000,
   media: {
     duration: i.duration ?? 36000,
-    numAudioFiles: i.id === "li_16" ? 0 : 1,
-    metadata: { title: i.title, authorName: i.authorName, narratorName: "Ada Reader", seriesName: i.seriesName ?? "", asin: i.asin ?? null, isbn: i.isbn ?? null, publishedYear: "2015" },
+    numAudioFiles: i.ebookFormat ? 0 : 1,
+    ebookFormat: i.ebookFormat ?? null,
+    metadata: { title: i.title, authorName: i.authorName, narratorName: i.ebookFormat ? "" : "Ada Reader", seriesName: i.seriesName ?? "", asin: i.asin ?? null, isbn: i.isbn ?? null, publishedYear: "2015" },
   },
 });
 const collJson = (c: { id: string; libraryId: string; name: string; description: string | null; books: string[] }) => ({
