@@ -85,7 +85,11 @@ const blurbs: Record<number, string> = {
 };
 
 // Hardcover sometimes lists a book twice; 120 is a second Frankenstein.
-const duplicates: MockBook[] = [{ id: 120, title: "Frankenstein", author: "Mary Shelley" }];
+const duplicates: MockBook[] = [
+  { id: 120, title: "Frankenstein", author: "Mary Shelley" },
+  // A translation listed as its own book.
+  { id: 119, title: "A Princess of Mars", author: "Edgar Rice Burroughs" },
+];
 
 // The library: messy titles, a wrong ASIN, a Last, First author, a missing few.
 const items = [
@@ -178,6 +182,8 @@ const entryJson = (e: MockEntry) => ({ id: e.id, bookId: e.bookId, statusId: e.s
 const genresOf = (b: MockBook) =>
   b.author === "Arthur Conan Doyle" ? ["Mystery", "Fiction"] : b.author === "Bram Stoker" ? ["Horror", "Classics"] : b.author === "Edgar Rice Burroughs" ? ["Adventure", "Science Fiction"] : ["Classics", "Fiction"];
 const moodsOf = (b: MockBook) => (b.id % 2 ? ["Adventurous", "Tense"] : ["Emotional", "Dark", "Reflective"]);
+/** Search results: the translation comes up first. */
+const translationFirst = (found: MockBook[]) => [...found].sort((a, b) => Number(b.id === 119) - Number(a.id === 119));
 const hit = (b: MockBook) => ({ document: { genres: genresOf(b), moods: moodsOf(b), users_count: 1000 - b.id, has_audiobook: true, id: String(b.id), title: b.title, slug: b.title.toLowerCase().replace(/[^a-z0-9]+/g, "-"), author_names: [b.author], image: { url: `${HC}/cover/${b.id}.svg` }, series_names: b.series ? [b.series[0]] : [], featured_series_position: b.series?.[1] ?? null, release_year: 2010 } });
 
 const dailyUsed = new Map<string, number>();
@@ -348,7 +354,7 @@ function hardcover(body: { query: string; variables?: Record<string, unknown> },
   }
   if (q.includes("query Search")) {
     const words = String(v.query).toLowerCase().split(/\W+/).filter((w) => w.length > 3);
-    const found = [...books, ...duplicates].filter((b) => words.some((w) => b.title.toLowerCase().includes(w)));
+    const found = translationFirst([...books, ...duplicates]).filter((b) => words.some((w) => b.title.toLowerCase().includes(w)));
     return { search: { ids: found.map((b) => b.id), results: { hits: found.map(hit), found: found.length }, query: v.query, queryType: "book", page: 1, perPage: 8, error: null } };
   }
   if (q.includes("query Me")) return { me: [token === "hc-alex" ? { id: 2, username: "alex", name: "Alex" } : { id: 1, username: "robin", name: "Robin" }] };
@@ -584,6 +590,8 @@ const collections = new Map<string, { id: string; libraryId: string; name: strin
 const kidsItems: (typeof items)[number][] = [
   { id: "lk_1", title: "The Velveteen Rabbit", authorName: "Margery Williams" } as (typeof items)[number],
   { id: "lk_2", title: "The Tale of Peter Rabbit", authorName: "Beatrix Potter" } as (typeof items)[number],
+  // Only an ebook: no length.
+  { id: "lk_3", title: "The Lost World", authorName: "Arthur Conan Doyle", duration: 0 } as (typeof items)[number],
 ];
 const itemJson = (i: (typeof items)[number]) => ({
   id: i.id,
@@ -797,15 +805,20 @@ function mockIsbn(bookId: number) {
 
 /** Hardcover editions for the edition picker: two audiobooks with different narrators, an ebook and a print copy. */
 function mockEditions(bookId: number) {
-  const b = books.find((x) => x.id === bookId);
+  const b = [...books, ...duplicates.filter((d) => d.id === 119)].find((x) => x.id === bookId);
   if (!b) return [];
   const who = (name: string, contribution: string | null) => ({ contribution, author: { name } });
-  return [
+  const list = [
     { id: 90000 + bookId * 10 + 1, title: b.title, asin: mockAsin(bookId, 1), isbn_13: null, isbn_10: null, audio_seconds: 58000, pages: null, release_date: "2021-05-04", edition_format: "Audible Audio", reading_format_id: 2, users_count: 900, publisher: { name: "Audible Studios" }, language: { language: "English" }, image: { url: `${HC}/cover/${bookId}.svg?audio=1` }, contributions: [who(b.author, null), who("Ada Reader", "Narrator")] },
     { id: 90000 + bookId * 10 + 2, title: b.title, asin: mockAsin(bookId, 2), isbn_13: null, isbn_10: null, audio_seconds: 61000, pages: null, release_date: "2023-02-01", edition_format: "Audiobook", reading_format_id: 2, users_count: 120, publisher: { name: "Penguin Audio" }, language: { language: "English" }, image: { url: `${HC}/cover/${bookId}.svg?audio=1` }, contributions: [who(b.author, null), who("Ada Reader", "Narrator"), who("Felix Voice", "Narrator")] },
     { id: 90000 + bookId * 10 + 3, title: b.title, asin: null, isbn_13: `978000${bookId}0003`, isbn_10: null, audio_seconds: null, pages: 480, release_date: "2021-05-04", edition_format: "Kindle Edition", reading_format_id: 4, users_count: 300, publisher: { name: "Ballantine" }, language: { language: "English" }, image: null, contributions: [who(b.author, null)] },
     { id: 90000 + bookId * 10 + 4, title: b.title, asin: null, isbn_13: mockIsbn(bookId), isbn_10: null, audio_seconds: null, pages: 496, release_date: "2021-05-04", edition_format: "Hardcover", reading_format_id: 1, users_count: 2000, publisher: { name: "Ballantine" }, language: { language: "English" }, image: null, contributions: [who(b.author, null)] },
   ];
+  // Only in German, like a translation listed as its own book.
+  if (bookId === 119) return list.map((e) => ({ ...e, language: { language: "German" } }));
+  // A German audiobook with more readers than the English ones.
+  if (bookId === 101) list.push({ ...list[0], id: 90000 + bookId * 10 + 5, asin: mockAsin(bookId, 5), users_count: 5000, language: { language: "German" }, contributions: [who(b.author, null), who("Emil Stimme", "Narrator")] });
+  return list;
 }
 
 function cResource(b: MockBook, mediaType: "audiobook" | "ebook") {

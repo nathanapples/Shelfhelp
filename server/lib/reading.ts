@@ -12,10 +12,11 @@
 import { UserBookStatus, type LibraryListItem } from "@hardcover/sdk";
 import { Abs, type AbsProgress } from "./abs.js";
 import { db, json, tx } from "./db.js";
-import { asinMappings, assertBudget, authorsOf, bookEditions, editionAsins, editionName, hardcover, isRateLimited, searchBooks, type AsinMapping, type HcEdition } from "./hardcover.js";
+import { asinMappings, assertBudget, authorsOf, bookEditions, editionAsins, editionName, editionsOfBooks, hardcover, isRateLimited, searchBooks, type AsinMapping, type HcEdition } from "./hardcover.js";
+import { textEditions } from "./absprovider.js";
 import { getItems, refreshLibrary, relookupItem } from "./library.js";
 import { judge, scoreCandidate, type HcBook } from "./matcher.js";
-import { normalizeAsin, seriesNumber, spreadFor } from "./normalize.js";
+import { isbnForms, languageRank, normalizeAsin, normalizeIsbn, seriesNumber, spreadFor } from "./normalize.js";
 import { getSettings, isConfigured } from "./settings.js";
 import { log } from "./activity.js";
 import { currentJob, finishJob, jobsView, startJob, step } from "./progress.js";
@@ -249,11 +250,13 @@ async function matchAll() {
     if (offShelf) await relookupItem(row.abs_item_id).catch(rethrowRateLimit);
 
     const candidates = await findCandidates(item);
-    const ranked = candidates
-      .map((c) => ({ c, s: scoreCandidate(toHcBook(c), item, c.idVia) }))
-      .map(({ c, s }) => ({ ...c, score: s.score, titleSim: s.titleSim, authorSim: s.authorSim, notes: s.notes }))
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 5);
+    const ranked = await preferEnglish(
+      candidates
+        .map((c) => ({ c, s: scoreCandidate(toHcBook(c), item, c.idVia) }))
+        .map(({ c, s }) => ({ ...c, score: s.score, titleSim: s.titleSim, authorSim: s.authorSim, notes: s.notes }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 5),
+    );
     const { status, reasons } = judge(ranked, strictness, "on Hardcover");
     const alt = status !== "missing" ? preferShelved(ranked, shelved) : null;
     if (alt) {
@@ -312,6 +315,35 @@ export function preferShelved<T extends { id: number; titleSim: number; authorSi
       (c) => c !== best && shelved.has(c.id) && c.titleSim >= 0.9 && (c.authorSim === null || c.authorSim >= 0.85) && best.titleSim - c.titleSim < 0.1,
     ) ?? null
   );
+}
+
+/** Candidates this close to the best one (same title and author) may be the same book listed twice. */
+const SAME_BOOK_SCORE = 5;
+
+/**
+ * Hardcover sometimes lists a translation as its own book, with the same title and
+ * author. When the best match only has editions in other languages and an equally
+ * good one has an English edition, that one goes first. An ASIN or ISBN match stays.
+ * Only asks Hardcover when there's more than one such candidate.
+ */
+export async function preferEnglish<T extends HcCandidate>(ranked: T[]): Promise<T[]> {
+  const best = ranked[0];
+  if (!best || best.idVia.length || best.titleSim < 0.85) return ranked;
+  const same = ranked.filter(
+    (c) => best.score - c.score <= SAME_BOOK_SCORE && Math.abs(best.titleSim - c.titleSim) < 0.05 && Math.abs((best.authorSim ?? 0) - (c.authorSim ?? 0)) < 0.05,
+  );
+  if (same.length < 2) return ranked;
+  const found = await editionsOfBooks(same.map((c) => c.id)).catch((err) => {
+    rethrowRateLimit(err);
+    return null;
+  });
+  if (!found) return ranked;
+  const ranks = (c: T) => (found.get(c.id)?.editions ?? []).map((e) => languageRank(e.language));
+  if (!ranks(best).includes(2) || ranks(best).includes(0)) return ranked;
+  const english = same.find((c) => ranks(c).includes(0));
+  if (!english) return ranked;
+  const first = { ...english, notes: [...english.notes, "has an English edition, unlike another entry for this book"] };
+  return [first, ...ranked.filter((c) => c !== english)];
 }
 
 /** Matches whose Hardcover book is gone (merged or deleted) are matched again. */
@@ -765,32 +797,56 @@ export function pickedEdition(itemId: string, bookId: number): EditionPick | nul
   return e && e.bookId === bookId ? e : null;
 }
 
+/** What choosing an edition goes by: whether Audiobookshelf has the book as audio, and its codes. */
+export interface EditionFor {
+  audio: boolean;
+  asin?: string | null;
+  isbn?: string | null;
+}
+export const editionFor = (item: Item | undefined): EditionFor => ({ audio: isAudio(item), asin: item?.asin ?? null, isbn: item?.isbn ?? null });
+
 /**
- * The audiobook edition Shelfhelp records when none was picked: the one with
+ * The edition Shelfhelp uses when none was picked. For audiobooks: the one with
  * this ASIN (in its ASIN field or as an Audible or Amazon mapping on Hardcover),
- * else the most read audiobook edition with a length.
+ * else the most read English audiobook edition with a length. Editions in another
+ * language are only used when there's no English one, nor one without a language.
+ * For books Audiobookshelf has only as an ebook or comic, never an audiobook: the
+ * ebook or print edition with its ISBN or ASIN, else by language, ebooks first, most read.
  */
-export async function automaticEdition(bookId: number, asin: string | null): Promise<EditionPick | null> {
+export async function automaticEdition(bookId: number, want: EditionFor): Promise<EditionPick | null> {
   const [editions, mappings] = await Promise.all([bookEditions(bookId), asinMappings(bookId).catch(() => [])]);
-  const e = chooseEdition(editions, mappings, asin);
+  const e = chooseEdition(editions, mappings, want);
   return e ? { id: e.id, bookId, name: editionName(e, editionAsins(e, mappings)), coverUrl: e.coverUrl } : null;
 }
 
-export function chooseEdition(editions: HcEdition[], mappings: AsinMapping[], asin: string | null): HcEdition | undefined {
-  const want = normalizeAsin(asin);
-  const audio = editions.filter((e) => e.format === "audiobook");
-  const hasAsin = (e: HcEdition) => editionAsins(e, mappings).some((a) => normalizeAsin(a) === want);
-  return (want ? (audio.find(hasAsin) ?? editions.find(hasAsin)) : undefined) ?? audio.find((x) => x.audioSeconds) ?? audio[0];
+export function chooseEdition(editions: HcEdition[], mappings: AsinMapping[], item: EditionFor): HcEdition | undefined {
+  const want = normalizeAsin(item.asin);
+  const hasAsin = (e: HcEdition) => !!want && editionAsins(e, mappings).some((a) => normalizeAsin(a) === want);
+  if (!item.audio) {
+    const isbn = normalizeIsbn(item.isbn);
+    const codes = new Set(isbn ? [isbn, ...isbnForms(isbn)] : []);
+    const text = textEditions(editions, "");
+    return text.find((e) => [e.isbn13, e.isbn10].some((c) => c && codes.has(c))) ?? text.find(hasAsin) ?? text[0];
+  }
+  // Sorting keeps the most read first within each language.
+  const byLanguage = [...editions].sort((a, b) => languageRank(a.language) - languageRank(b.language));
+  const audio = byLanguage.filter((e) => e.format === "audiobook");
+  const rank = audio.length ? languageRank(audio[0].language) : 0;
+  const inLanguage = audio.filter((e) => languageRank(e.language) === rank);
+  return audio.find(hasAsin) ?? byLanguage.find(hasAsin) ?? inLanguage.find((x) => x.audioSeconds) ?? inLanguage[0];
 }
 
 /** What chooseEdition last gave for a linked book, kept so lists can show it without asking Hardcover. */
 export interface AutoEdition {
   id: number | null;
   bookId: number;
-  asin: string | null;
+  /** What it was chosen by (see editionKey); chosen again when that changes. */
+  key: string;
   coverUrl: string | null;
   at: string;
 }
+
+export const editionKey = (want: EditionFor) => `${want.audio ? "audio" : "text"}|${want.asin ?? ""}|${want.isbn ?? ""}`;
 
 /** The edition a linked Audiobookshelf book stands for: the one picked on the Library page, else the automatic one. */
 export function chosenEdition(itemId: string, bookId: number): { id: number | null; coverUrl: string | null } | null {
@@ -805,7 +861,7 @@ export function chosenEdition(itemId: string, bookId: number): { id: number | nu
 async function editionToRecord(r: ReadingRow, item: Item | undefined): Promise<EditionPick | null> {
   const picked = pickedEdition(r.abs_item_id, r.hc_book_id!);
   if (picked) return picked;
-  return isAudio(item) ? automaticEdition(r.hc_book_id!, item?.asin ?? null) : null;
+  return item ? automaticEdition(r.hc_book_id!, editionFor(item)) : null;
 }
 
 /**
@@ -819,7 +875,7 @@ async function editionSwitch(r: ReadingRow, entry: Entry | undefined, item: Item
   if (picked) return entry.editionId !== picked.id ? picked : undefined;
   const ed = (entry as unknown as { edition?: { readingFormatId?: number | null; audioSeconds?: number | null } | null }).edition;
   if (!entry.editionId || !ed || ed.readingFormatId === 2 || (ed.audioSeconds ?? 0) > 0 || !isAudio(item)) return undefined;
-  const auto = await automaticEdition(r.hc_book_id, item?.asin ?? null).catch(() => null);
+  const auto = await automaticEdition(r.hc_book_id, editionFor(item)).catch(() => null);
   return auto && auto.id !== entry.editionId ? auto : undefined;
 }
 

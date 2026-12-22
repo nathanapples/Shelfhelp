@@ -471,6 +471,12 @@ const migrations: string[] = [
   -- The edition on the reader's Hardcover shelf entry, for links.
   ALTER TABLE hc_library ADD COLUMN edition_id INTEGER;
   `,
+  `
+  -- Automatic matches now prefer English: look up again the ones where Hardcover had another entry just as good.
+  UPDATE library_links SET searched_key = NULL
+    WHERE source = 'auto' AND status = 'matched' AND json_valid(candidates)
+      AND (SELECT COUNT(*) FROM json_each(candidates) c WHERE json_extract(c.value, '$.score') >= score - 5) > 1;
+  `,
 ];
 
 db.exec("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)");

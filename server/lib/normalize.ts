@@ -239,3 +239,17 @@ export function spreadFor(id: string, spreadMs: number): number {
   for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
   return ((h >>> 0) % 1000) / 1000 * spreadMs;
 }
+
+/** The language automatic choices prefer. */
+export const PREFERRED_LANGUAGE = "English";
+
+/**
+ * How well an edition's language fits, lowest first: the wanted language (0), one Hardcover
+ * doesn't say (1), any other (2). "English (US)" counts as English.
+ */
+export function languageRank(language: string | null | undefined, want = PREFERRED_LANGUAGE): 0 | 1 | 2 {
+  const got = language?.trim().toLowerCase();
+  if (!got) return 1;
+  const w = want.trim().toLowerCase();
+  return got === w || (got.startsWith(w) && /[^\p{L}]/u.test(got[w.length])) ? 0 : 2;
+}

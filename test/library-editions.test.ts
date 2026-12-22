@@ -13,7 +13,8 @@ process.env.LINK_PACE_MS = "0";
 const asked: string[] = [];
 let refuseBatch = false;
 const edition = (id: number, asin: string, readers: number) => ({ id, asin, audio_seconds: 1000, reading_format_id: 2, users_count: readers, image: { url: `cover-${id}` } });
-const editions = [edition(11, "B000000011", 900), edition(12, "B000000012", 5)];
+const ebook = { id: 13, reading_format_id: 4, users_count: 2, image: { url: "cover-13" } };
+const editions = [edition(11, "B000000011", 900), edition(12, "B000000012", 5), ebook];
 const server = createServer((req, res) => {
   let raw = "";
   req.on("data", (d) => (raw += d));
@@ -60,11 +61,11 @@ test("the Library list shows the automatic edition's cover, ahead of the shelf's
   assert.equal(shown("a").hcBook!.coverUrl, "shelf-print");
   await refreshAutoEditions();
   assert.deepEqual(asked, ["EditionsOfBooks"]);
-  // By ASIN, else the most read audiobook; ebooks keep the book's cover.
+  // By ASIN, else the most read audiobook; ebooks get the ebook edition.
   assert.equal(shown("a").hcBook!.coverUrl, "cover-12");
   assert.equal(shown("a").hcBook!.editionId, 12);
   assert.equal(shown("b").hcBook!.coverUrl, "cover-11");
-  assert.equal(shown("c").hcBook!.coverUrl, "print");
+  assert.equal(shown("c").hcBook!.coverUrl, "cover-13");
   // The linked book says what shelf it's on.
   assert.equal(linkView({ viewerId: 1 }).rows.find((r) => r.absItemId === "a")!.mine?.status, 1);
   // Known now: not asked again until the book or its ASIN changes.

@@ -14,15 +14,16 @@ const ed = (o: Record<string, unknown>) =>
     pages: null, asin: null, isbn13: null, isbn10: null, editionFormat: null, coverUrl: null, readers: 0, ...o,
   }) as never;
 
-test("audiobook editions: most read first, language filter keeps unknown languages", () => {
+test("audiobook editions: English first, then most read; the language filter keeps unknown languages", () => {
   const list = [
     ed({ id: 1, readers: 5, language: "English" }),
     ed({ id: 2, readers: 50, language: "German" }),
     ed({ id: 3, readers: 20, language: null }),
     ed({ id: 4, readers: 99, format: "print" }),
   ];
-  assert.deepEqual(audioEditions(list, "").map((e: { id: number }) => e.id), [2, 3, 1]);
-  assert.deepEqual(audioEditions(list, "english").map((e: { id: number }) => e.id), [3, 1]);
+  assert.deepEqual(audioEditions(list, "").map((e: { id: number }) => e.id), [1, 3, 2]);
+  assert.deepEqual(audioEditions(list, "German").map((e: { id: number }) => e.id), [2, 3]);
+  assert.deepEqual(audioEditions(list, "english").map((e: { id: number }) => e.id), [1, 3]);
 });
 
 test("an edition becomes an Audiobookshelf match with minutes, narrators and the book's series", () => {
@@ -61,7 +62,7 @@ test("the provider key: exact match, Bearer allowed, a new key replaces the old"
   assert.ok(keyMatches(k2));
 });
 
-test("book editions: ebooks first, then print, most read first, no audiobooks", async () => {
+test("book editions: other languages last, ebooks before print, most read first, no audiobooks", async () => {
   const { textEditions } = await import("../server/lib/absprovider.ts");
   const list = [
     ed({ id: 1, format: "print", readers: 900 }),
@@ -70,7 +71,7 @@ test("book editions: ebooks first, then print, most read first, no audiobooks", 
     ed({ id: 4, format: "ebook", readers: 50, language: "German" }),
     ed({ id: 5, format: "print", readers: 20 }),
   ];
-  assert.deepEqual(textEditions(list, "").map((e: { id: number }) => e.id), [4, 2, 1, 5]);
+  assert.deepEqual(textEditions(list, "").map((e: { id: number }) => e.id), [2, 1, 5, 4]);
   assert.deepEqual(textEditions(list, "English").map((e: { id: number }) => e.id), [2, 1, 5]);
 });
 

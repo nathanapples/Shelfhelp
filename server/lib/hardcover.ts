@@ -1,7 +1,7 @@
 import { HardcoverClient, RateLimitError, fetchTransport, type Transport, type RateLimitState, type CachedContributor, type CachedFeaturedSeries, type CachedImage } from "@hardcover/sdk";
 import { config } from "./config.js";
 import { getSettings } from "./settings.js";
-import { isbnForms, seriesNumber } from "./normalize.js";
+import { isbnForms, seriesNumber, languageRank } from "./normalize.js";
 import { oauthUserId, sessionFor } from "./hcauth.js";
 import { log } from "./activity.js";
 
@@ -742,7 +742,7 @@ export async function editionsOfBooks(bookIds: number[]): Promise<Map<number, { 
       books(where: { id: { _in: $ids } }) {
         id
         editions(order_by: { users_count: desc_nulls_last }, limit: 100) {
-          id asin audio_seconds edition_format reading_format_id users_count image { url }
+          id asin isbn_13 isbn_10 audio_seconds edition_format reading_format_id users_count language { language } image { url }
         }
       }
       book_mappings(where: { book_id: { _in: $ids }, platform_id: { _in: $platforms } }) { book_id external_id edition_id }
@@ -768,7 +768,7 @@ export function editionAsins(e: HcEdition, mappings: AsinMapping[]): string[] {
   return [...new Set([...own, ...mappings.filter((m) => m.editionId === e.id).map((m) => m.asin)])];
 }
 
-/** A short name for an edition, like "Audible Audio · Ada Reader · Audible Studios · 2021 · ASIN B0...". */
+/** A short name for an edition, like "Audible Audio · Ada Reader · Audible Studios · 2021 · ASIN B0...". Says the language when it isn't English. */
 export function editionName(e: HcEdition, asins: string[] = e.asin ? [e.asin] : []): string {
   const format = e.editionFormat?.trim() || { audiobook: "Audiobook", ebook: "Ebook", print: "Print" }[e.format];
   return [
@@ -776,6 +776,7 @@ export function editionName(e: HcEdition, asins: string[] = e.asin ? [e.asin] : 
     e.narrators.length ? `read by ${e.narrators.join(", ")}` : null,
     e.publisher,
     e.releaseDate?.slice(0, 4),
+    languageRank(e.language) === 2 ? e.language : null,
     asins.length ? `ASIN ${asins.join(", ")}` : e.isbn13 || e.isbn10 ? `ISBN ${e.isbn13 ?? e.isbn10}` : null,
   ]
     .filter(Boolean)

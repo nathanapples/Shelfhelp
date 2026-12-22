@@ -14,16 +14,20 @@ import {
   automaticEdition,
   chooseEdition,
   chosenEdition,
+  editionFor,
+  editionKey,
   findCandidates,
   isAudio,
   myShelfStatus,
   onReadingMatched,
   pickedEdition,
+  preferEnglish,
   shelfCovers,
   shelfEditions,
   toHcBook,
   view,
   type AutoEdition,
+  type EditionFor,
   type HcBookView,
 } from "./reading.js";
 import { asinMappings, assertBudget, bookEditions, editionAsins, editionName, editionsOfBooks, isRateLimited } from "./hardcover.js";
@@ -225,11 +229,13 @@ async function run(force: boolean, fresh: boolean): Promise<string> {
       assertBudget();
       const candidates = await findCandidates(item);
       searched++;
-      const ranked = candidates
-        .map((c) => ({ c, s: scoreCandidate(toHcBook(c), item, c.idVia) }))
-        .map(({ c, s }) => ({ ...c, score: s.score, titleSim: s.titleSim, authorSim: s.authorSim, notes: s.notes }))
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 5);
+      const ranked = await preferEnglish(
+        candidates
+          .map((c) => ({ c, s: scoreCandidate(toHcBook(c), item, c.idVia) }))
+          .map(({ c, s }) => ({ ...c, score: s.score, titleSim: s.titleSim, authorSim: s.authorSim, notes: s.notes }))
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 5),
+      );
       const { status, reasons } = judge(ranked, strictness, "on Hardcover");
       const best = status === "missing" ? null : (ranked[0] ?? null);
       save(item.id, lib.id, {
@@ -310,7 +316,8 @@ export function linkView({
     .all(...args, limit, offset) as unknown as (LinkRow & { item_id: string })[];
   const items = getItems(rows.map((r) => r.item_id));
   // The edition's cover, not Hardcover's book cover (often the print one): the one picked here or the
-  // automatic one, as in the popup, else the one on the owner's Hardcover shelf.
+  // automatic one, as in the popup, else the one on the owner's Hardcover shelf. For ebooks and comics
+  // the shelf doesn't count once an edition is chosen: it may be the audiobook.
   const bookIds = rows.map((r) => r.hc_book_id).filter((id): id is number => !!id);
   const covers = shelfCovers(bookIds);
   const shelved = shelfEditions(bookIds);
@@ -320,6 +327,7 @@ export function linkView({
     const b = json<HcBookView | null>(r.hc_book, null);
     if (!b || !r.hc_book_id) return b;
     const chosen = r.status === "matched" ? chosenEdition(r.item_id, r.hc_book_id) : null;
+    if (chosen && !isAudio(items.get(r.item_id))) return { ...b, coverUrl: chosen.coverUrl ?? b.coverUrl, editionId: chosen.id };
     return { ...b, coverUrl: chosen?.coverUrl ?? covers.get(r.hc_book_id) ?? b.coverUrl, editionId: chosen?.id ?? shelved.get(r.hc_book_id) ?? null };
   };
   return {
@@ -366,9 +374,10 @@ export async function editionChoices(itemId: string) {
   if (!item || !link?.hc_book_id) return { audio: isAudio(item), editions: [], picked: null, automatic: null };
   const bookId = link.hc_book_id;
   const [editions, mappings] = await Promise.all([bookEditions(bookId), asinMappings(bookId).catch(() => [])]);
-  const automatic = isAudio(item) ? await automaticEdition(bookId, item.asin ?? null) : null;
+  const want = editionFor(item);
+  const automatic = await automaticEdition(bookId, want);
   // The Library list shows the same cover.
-  if (isAudio(item)) saveAutoEdition(itemId, bookId, item.asin ?? null, automatic);
+  saveAutoEdition(itemId, bookId, want, automatic);
   return {
     audio: isAudio(item),
     editions: editions.map((e) => ({ id: e.id, format: e.format, name: editionName(e, editionAsins(e, mappings)), readers: e.readers, coverUrl: e.coverUrl })),
@@ -396,8 +405,8 @@ export async function pickEdition(itemId: string, editionId: number | null) {
 const EDITION_BATCH = 20;
 
 /**
- * Looks up the automatic edition of every linked audiobook that has none yet, was
- * linked to another book, got another ASIN, or was looked up over a month ago.
+ * Looks up the automatic edition of every linked book that has none yet, was linked
+ * to another book, got another ASIN or ISBN, or was looked up over a month ago.
  */
 export async function refreshAutoEditions() {
   const rows = db.prepare("SELECT abs_item_id, hc_book_id, hc_auto_edition FROM library_links WHERE status = 'matched' AND hc_book_id IS NOT NULL").all() as {
@@ -406,15 +415,15 @@ export async function refreshAutoEditions() {
     hc_auto_edition: string | null;
   }[];
   const items = getItems(rows.map((r) => r.abs_item_id));
-  const due = new Map<number, { itemId: string; asin: string | null }[]>();
+  const due = new Map<number, { itemId: string; want: EditionFor }[]>();
   for (const r of rows) {
     const item = items.get(r.abs_item_id);
-    if (!isAudio(item)) continue;
-    const asin = item!.asin ?? null;
+    if (!item) continue;
+    const want = editionFor(item);
     const have = json<AutoEdition | null>(r.hc_auto_edition, null);
     const fresh = have && Date.now() - Date.parse(have.at) < SEARCH_AGAIN_MS + spreadFor(r.abs_item_id, SEARCH_SPREAD_MS);
-    if (fresh && have.bookId === r.hc_book_id && have.asin === asin) continue;
-    due.set(r.hc_book_id, [...(due.get(r.hc_book_id) ?? []), { itemId: r.abs_item_id, asin }]);
+    if (fresh && have.bookId === r.hc_book_id && have.key === editionKey(want)) continue;
+    due.set(r.hc_book_id, [...(due.get(r.hc_book_id) ?? []), { itemId: r.abs_item_id, want }]);
   }
   const ids = [...due.keys()];
   for (let i = 0; i < ids.length; i += EDITION_BATCH) {
@@ -427,9 +436,9 @@ export async function refreshAutoEditions() {
     });
     for (const bookId of batch) {
       const b = found.get(bookId);
-      for (const { itemId, asin } of due.get(bookId)!) {
-        const e = b && chooseEdition(b.editions, b.mappings, asin);
-        saveAutoEdition(itemId, bookId, asin, e ?? null);
+      for (const { itemId, want } of due.get(bookId)!) {
+        const e = b && chooseEdition(b.editions, b.mappings, want);
+        saveAutoEdition(itemId, bookId, want, e ?? null);
       }
     }
     await sleep(PACE_MS);
@@ -447,8 +456,8 @@ async function oneByOne(bookIds: number[]) {
   return out;
 }
 
-function saveAutoEdition(itemId: string, bookId: number, asin: string | null, e: { id: number; coverUrl?: string | null } | null) {
-  const value: AutoEdition = { id: e?.id ?? null, bookId, asin, coverUrl: e?.coverUrl ?? null, at: new Date().toISOString() };
+function saveAutoEdition(itemId: string, bookId: number, want: EditionFor, e: { id: number; coverUrl?: string | null } | null) {
+  const value: AutoEdition = { id: e?.id ?? null, bookId, key: editionKey(want), coverUrl: e?.coverUrl ?? null, at: new Date().toISOString() };
   db.prepare("UPDATE library_links SET hc_auto_edition = ? WHERE abs_item_id = ? AND hc_book_id = ?").run(JSON.stringify(value), itemId, bookId);
 }
 

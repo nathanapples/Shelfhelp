@@ -2,6 +2,16 @@
 
 Versions follow [semantic versioning](https://semver.org/). Raising the version in package.json releases it: the build publishes the image, then tags the commit and creates a GitHub release from this file. Each release is a git tag (`v0.2.0`) and a container image tag (`ghcr.io/nathanapples/shelfhelp:0.2.0`, plus `:0.2` for the latest patch of that minor). `:latest` follows `main`.
 
+## 0.41.0 (2026-12-22)
+
+Automatic matching prefers English, and ebooks no longer get the audiobook edition.
+
+- The automatic Hardcover edition is now an English one when there is one, even if another language has more readers. An edition with the book's own ASIN still comes first.
+- When Hardcover lists a translation as its own book with the same title and author, the entry with an English edition is matched. Automatic matches with more than one equally good entry are checked again after updating; books you matched yourself, books in a collection and books you've started reading keep their match.
+- Books Audiobookshelf only has as an ebook or comic now use an ebook or print edition: the one with the book's ISBN or ASIN, else the most read English ebook, else print. The Library page shows that edition's cover and link, and Reading records it when it adds the book to Hardcover.
+- The Hardcover metadata providers for Audiobookshelf put English editions first, so Quick Match picks them. With a language set in Settings, that language comes first instead.
+- The edition list in the Library popup names the language of editions that aren't in English.
+
 ## 0.40.1 (2026-12-22)
 
 The Library list shows the right Hardcover cover.

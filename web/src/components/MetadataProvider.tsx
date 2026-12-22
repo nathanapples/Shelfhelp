@@ -242,7 +242,7 @@ export function MetadataProviderSettings() {
       <div className="form-row">
         <label>
           Language
-          <span className="label-tip">Only editions in this language, like English. Leave it empty for every language.</span>
+          <span className="label-tip">Only editions in this language, like English. Leave it empty for every language, with English first.</span>
         </label>
         <div className="form-input-area">
           <input className="input sm:max-w-xs" placeholder="Any language" value={form.language} onChange={(e) => set("language", e.target.value)} />

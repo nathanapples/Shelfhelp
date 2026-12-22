@@ -19,7 +19,7 @@ import { timingSafeEqual, randomBytes } from "node:crypto";
 import { Abs } from "./abs.js";
 import { db } from "./db.js";
 import { authorsOf, bookEditions, hardcover, searchBooks, type HcEdition } from "./hardcover.js";
-import { authorSimilarity, isbnForms, normalizeIsbn, splitAuthors, titleSimilarity, titleVariants } from "./normalize.js";
+import { authorSimilarity, isbnForms, normalizeIsbn, splitAuthors, titleSimilarity, titleVariants, languageRank } from "./normalize.js";
 import { getSettings, internal, type Settings } from "./settings.js";
 
 /** One match in Audiobookshelf's custom provider format. Duration is in minutes, as ABS compares it (its Audible provider does the same). */
@@ -222,15 +222,19 @@ export function editionMatch(b: BookDetail, e: HcEdition, s: Settings): AbsMatch
   });
 }
 
+/** The set language first, else English, then editions without a language, then the rest. */
+const byLanguage = (language: string) => (a: HcEdition, b: HcEdition) =>
+  languageRank(a.language, language.trim() || undefined) - languageRank(b.language, language.trim() || undefined);
+
 const sameLanguage = (want: string, got: string | null) => !want || !got || got.trim().toLowerCase() === want.trim().toLowerCase();
 
 const BOOK_FORMAT_RANK: Record<HcEdition["format"], number> = { ebook: 0, print: 1, audiobook: 2 };
 
-/** A book's ebook and print editions: ebooks first, then most read. */
+/** A book's ebook and print editions: the preferred language first, then ebooks before print, then most read. */
 export function textEditions(editions: HcEdition[], language: string): HcEdition[] {
   return editions
     .filter((e) => e.format !== "audiobook" && sameLanguage(language, e.language))
-    .sort((a, b) => BOOK_FORMAT_RANK[a.format] - BOOK_FORMAT_RANK[b.format] || b.readers - a.readers);
+    .sort((a, b) => byLanguage(language)(a, b) || BOOK_FORMAT_RANK[a.format] - BOOK_FORMAT_RANK[b.format] || b.readers - a.readers);
 }
 
 /** A match plus what kind of edition it came from, for the Settings preview. */
@@ -275,11 +279,11 @@ export function distinctRows<T extends { match: AbsMatch }>(list: T[]): T[] {
   });
 }
 
-/** A book's audiobook editions, most read first (ones with a length ahead on ties). */
+/** A book's audiobook editions: the preferred language first, then most read (ones with a length ahead on ties). */
 export function audioEditions(editions: HcEdition[], language: string): HcEdition[] {
   return editions
     .filter((e) => e.format === "audiobook" && sameLanguage(language, e.language))
-    .sort((a, b) => b.readers - a.readers || Number(!!b.audioSeconds) - Number(!!a.audioSeconds));
+    .sort((a, b) => byLanguage(language)(a, b) || b.readers - a.readers || Number(!!b.audioSeconds) - Number(!!a.audioSeconds));
 }
 
 /**
