@@ -35,7 +35,7 @@ import { jobsView } from "./lib/progress.js";
 import { Chaptarr, chaptarrProblem, chooseFor, localOf, type Format } from "./lib/chaptarr.js";
 import { BUILTINS, PAGE, PERSONAL, hasHardcover, isTagRange, defaultRows, loadFeaturedPrompt, discoverRow, tagRows, tagsFor, allTags, listRow, searchLists, addDefaultListRow, backfillDefaultListRows, parseTagRef, tagSource, resetRows, rowInfo, rowInfoFor, rowsFor, saveRows } from "./lib/discover.js";
 import { applyDecision, editionChoices, forgetRejection, linkLibrary, linkView, pickEdition, similarInLibrary, unlinkItem } from "./lib/linking.js";
-import { ISSUE_KINDS, addComment, createIssue, deleteIssue, issueCounts, issueDetail, listIssues, setIssueStatus } from "./lib/issues.js";
+import { ISSUE_KINDS, addComment, canSeeIssue, createIssue, deleteIssue, issueCounts, issueDetail, listIssues, setIssueStatus } from "./lib/issues.js";
 import { canSeeRequest, editionLabel, forgetRequest, requestSource, requestSources, hardcoverBook, inLibrary, listRequests, parseHardcoverRef, refreshRequests, requestBook, requestCounts, requestsFor, retryRequest } from "./lib/requests.js";
 import { SIGNIN_SCOPES, checkClient, lastClientAuthFailure, finishSignIn, grantedScopes, hasSignIn, oauthRef, signInConfigured, signOut as hardcoverSignOut, startSignIn } from "./lib/hcauth.js";
 import { parseRedirect, type AuthorizationAttempt } from "@hardcover/sdk/oauth";
@@ -1198,16 +1198,25 @@ export async function routes(app: FastifyInstance) {
     }
   });
 
+  const issueViewer = (req: FastifyRequest) => ({ id: req.viewer.user.id, admin: isAdmin(req) });
+  const seeIssue = (req: FastifyRequest, id: number) => {
+    if (!canSeeIssue(id, issueViewer(req))) throw new HttpError(404, "That issue is gone.");
+    return id;
+  };
+
   // Issues: anyone reports and comments; admins resolve, reopen and delete.
   app.get<{ Querystring: { status?: "open" | "resolved" | "all"; book?: string } }>("/api/issues", async (req) => ({
-    issues: listIssues(req.query.status ?? "open", Number(req.query.book) || undefined),
-    counts: issueCounts(),
+    issues: listIssues(req.query.status ?? "open", issueViewer(req), Number(req.query.book) || undefined),
+    counts: issueCounts(issueViewer(req)),
     kinds: ISSUE_KINDS,
   }));
 
   app.get<{ Params: { id: string } }>("/api/issues/:id", async (req, reply) => {
     try {
-      return issueDetail(Number(req.params.id));
+      const issue = issueDetail(seeIssue(req, Number(req.params.id)));
+      // What the Retry button on a "Request failed" issue sends again.
+      const failed = issue.kind === "request" ? listRequests(isAdmin(req) ? undefined : req.viewer.user.id).filter((r) => r.hcBookId === issue.hcBookId && r.status === "failed") : [];
+      return { ...issue, failedRequests: failed.map((r) => r.id) };
     } catch (err) {
       return fail(reply, err, 404);
     }
@@ -1223,7 +1232,7 @@ export async function routes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string }; Body: { body: string } }>("/api/issues/:id/comments", async (req, reply) => {
     try {
-      return addComment(Number(req.params.id), req.viewer.user.id, req.body?.body, isAdmin(req));
+      return addComment(seeIssue(req, Number(req.params.id)), req.viewer.user.id, req.body?.body, isAdmin(req));
     } catch (err) {
       return fail(reply, err);
     }
@@ -1234,7 +1243,7 @@ export async function routes(app: FastifyInstance) {
     const status = req.body?.status === "resolved" ? "resolved" : "open";
     if (status === "resolved" && !isAdmin(req)) return reply.code(403).send({ error: "Only an admin can resolve issues." });
     try {
-      return setIssueStatus(Number(req.params.id), req.viewer.user.id, status, req.body?.comment ?? "");
+      return setIssueStatus(seeIssue(req, Number(req.params.id)), req.viewer.user.id, status, req.body?.comment ?? "");
     } catch (err) {
       return fail(reply, err);
     }
@@ -1478,7 +1487,7 @@ export async function routes(app: FastifyInstance) {
       .all() as { status: string; n: number }[];
     const c = requestCounts(isAdmin(req) ? undefined : req.viewer.user.id);
     const openRequests = (c.pending ?? 0) + (c.requested ?? 0) + (c.downloading ?? 0) + (c.downloaded ?? 0);
-    return { ...Object.fromEntries(r.map((x) => [x.status, x.n])), requests: openRequests, issues: issueCounts().open };
+    return { ...Object.fromEntries(r.map((x) => [x.status, x.n])), requests: openRequests, issues: issueCounts(issueViewer(req)).open };
   });
 
   /** The notice shown while Shelfhelp can't connect to Chaptarr. Only admins see why. */

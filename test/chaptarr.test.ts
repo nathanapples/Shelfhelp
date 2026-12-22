@@ -168,13 +168,13 @@ test("issues: report, comment, resolve, reopen", async () => {
   const id = Number(r.lastInsertRowid);
   db.prepare("INSERT INTO issue_comments (issue_id, user_id, body) VALUES (?, 9, 'Skips at 3h')").run(id);
   addComment(id, 1, "Looking");
-  assert.equal(listIssues("open", 110)[0].comments, 2);
+  assert.equal(listIssues("open", { id: 1, admin: true }, 110)[0].comments, 2);
   setIssueStatus(id, 1, "resolved");
   assert.equal(issueDetail(id).status, "resolved");
   assert.equal(issueDetail(id).thread.at(-1)!.event, "resolved");
-  assert.equal(listIssues("open", 110).length, 0);
+  assert.equal(listIssues("open", { id: 1, admin: true }, 110).length, 0);
   setIssueStatus(id, 1, "open");
-  assert.equal(issueCounts().open >= 1, true);
+  assert.equal(issueCounts({ id: 1, admin: true }).open >= 1, true);
   assert.throws(() => addComment(id, 9, "   "));
 });
 

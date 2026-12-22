@@ -7,6 +7,7 @@ import { log } from "./activity.js";
 import { Abs } from "./abs.js";
 import { refreshLibrary, libraryIndex, idLinks, rejectedPairs } from "./library.js";
 import { matchBook } from "./matcher.js";
+import { resolveRequestIssue, syncRequestIssues } from "./issues.js";
 
 export type RequestStatus = "pending" | "requested" | "downloading" | "downloaded" | "available" | "failed";
 
@@ -34,6 +35,8 @@ export interface RequestRow {
   metadata_wait_since: string | null;
   retry_at: string | null;
   connection_wait_since: string | null;
+  issue_id: number | null;
+  failure_reported: number;
 }
 
 /** Chaptarr's answer when its metadata server hasn't finished preparing a book or author yet. */
@@ -263,6 +266,7 @@ function save(hcBook: HcSummary, format: Format, patch: Partial<RequestRow>, by 
     metadata_wait_since: null,
     retry_at: null,
     connection_wait_since: null,
+    failure_reported: 0,
     ...patch,
   });
 }
@@ -388,6 +392,7 @@ export async function requestBook(
     log(row.status === "failed" ? "warn" : "info", row.status === "failed" ? `Request for ${label} failed: ${row.message}` : `Requested ${label}: ${row.message}`);
     out.push({ format: f, status: row.status, message: row.message ?? "", request: requestView(row) });
   }
+  reportFailures();
   // Check on it soon: it may already be in Audiobookshelf, and the author needs tagging.
   setTimeout(() => refreshRequests(0).catch(() => {}), 2000).unref();
   return out;
@@ -477,6 +482,12 @@ async function requestOne(
  * it for everyone; anyone else just stops following it.
  */
 export function forgetRequest(id: number, userId: number, admin: boolean) {
+  const issue = (db.prepare("SELECT issue_id FROM requests WHERE id = ?").get(id) as { issue_id: number | null } | undefined)?.issue_id;
+  removeRequest(id, userId, admin);
+  if (issue) resolveRequestIssue(issue);
+}
+
+function removeRequest(id: number, userId: number, admin: boolean) {
   if (admin) {
     db.prepare("DELETE FROM request_users WHERE request_id = ?").run(id);
     db.prepare("DELETE FROM requests WHERE id = ?").run(id);
@@ -557,6 +568,15 @@ async function sendWaiting() {
   }
 }
 
+/** Failed requests show up on the Issues page. Ones that only wait for the connection are sent again instead. */
+function reportFailures() {
+  try {
+    syncRequestIssues((message) => CONNECTION_FAILURE.test(message));
+  } catch (err) {
+    log("warn", `Couldn't update the issues for failed requests: ${(err as Error).message}`);
+  }
+}
+
 let refreshing: Promise<void> | null = null;
 let lastRefresh = 0;
 
@@ -567,6 +587,7 @@ export function refreshRequests(minAgeMs = 30_000): Promise<void> {
   refreshing = doRefresh()
     .catch((err) => log("warn", `Couldn't check requests: ${(err as Error).message}`))
     .finally(() => {
+      reportFailures();
       lastRefresh = Date.now();
       refreshing = null;
     });

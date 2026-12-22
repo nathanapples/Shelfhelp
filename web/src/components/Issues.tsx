@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { ArrowTopRightOnSquareIcon, CheckCircleIcon, ExclamationTriangleIcon, TrashIcon } from "@heroicons/react/24/outline";
-import { api, timeAgo, utc, type IssueDetail } from "../lib/api";
+import { ArrowPathIcon, ArrowTopRightOnSquareIcon, CheckCircleIcon, ExclamationTriangleIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { api, timeAgo, utc, type IssueDetail, type RequestOutcome } from "../lib/api";
 import { Cover, Modal, Spinner } from "./ui";
 import { useToast } from "./toast";
 
@@ -124,6 +124,22 @@ export function IssueThread({ id, admin, onClose, onChanged }: { id: number; adm
       setReply("");
       return next;
     }, status === "resolved" ? "Issue resolved" : "Issue reopened");
+  const retry = async () => {
+    setBusy(true);
+    try {
+      const outcomes: RequestOutcome[] = [];
+      for (const r of issue?.failedRequests ?? []) outcomes.push(...(await api<{ outcomes: RequestOutcome[] }>(`/requests/${r}/retry`, { method: "POST" })).outcomes);
+      const failed = outcomes.find((o) => o.status === "failed");
+      if (failed) toast(`Still failing: ${failed.message}`, "error");
+      else if (outcomes.some((o) => o.request.waitingForConnection)) toast("Can't connect to Chaptarr right now. The request will be sent when it's back.", "info");
+      else toast(`Requested ${issue?.title} again`);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+    await api<IssueDetail>(`/issues/${id}`).then(setIssue).catch(() => {});
+    onChanged?.();
+    setBusy(false);
+  };
   const remove = () =>
     act(async () => {
       await api(`/issues/${id}`, { method: "DELETE" });
@@ -160,6 +176,7 @@ export function IssueThread({ id, admin, onClose, onChanged }: { id: number; adm
               </div>
               <h2 className="mt-1 text-xl font-bold leading-tight text-white">{issue.title}</h2>
               <div className="text-sm text-gray-400">{issue.authors.join(", ")}</div>
+              {issue.requestedBy.length > 0 && <div className="text-sm text-gray-400">Requested by {issue.requestedBy.join(", ")}</div>}
               {issue.hcUrl && (
                 <a href={issue.hcUrl} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs text-indigo-400 hover:underline">
                   Hardcover <ArrowTopRightOnSquareIcon className="h-3 w-3" />
@@ -181,7 +198,7 @@ export function IssueThread({ id, admin, onClose, onChanged }: { id: number; adm
                     {c.admin && <span className="badge badge-default">Admin</span>}
                     <span>{timeAgo(utc(c.createdAt))}</span>
                   </div>
-                  <p className="mt-1 whitespace-pre-wrap text-sm text-gray-200">{c.body}</p>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-200">{c.body}</p>
                 </li>
               ),
             )}
@@ -202,6 +219,11 @@ export function IssueThread({ id, admin, onClose, onChanged }: { id: number; adm
               </>
             )}
             <div className="mt-2 flex flex-wrap justify-end gap-2">
+              {!!issue.failedRequests?.length && (
+                <button className="btn btn-primary" onClick={retry} disabled={busy} title="Send to Chaptarr again">
+                  {busy ? <Spinner className="h-4 w-4 text-white" /> : <ArrowPathIcon className="h-4 w-4" />} Retry request
+                </button>
+              )}
               {issue.status === "open" ? (
                 <>
                   <button className="btn btn-default" onClick={comment} disabled={busy || !reply.trim()}>

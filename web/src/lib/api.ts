@@ -631,9 +631,13 @@ export interface Issue {
   comments: number;
   lastCommentAt: string | null;
   summary: string;
+  /** Who asked for the book, on "Request failed" issues. */
+  requestedBy: string[];
 }
 
 export interface IssueDetail extends Issue {
+  /** Failed requests that Retry sends again, on "Request failed" issues. */
+  failedRequests?: number[];
   thread: { id: number; userId: number; author: string; admin: boolean; body: string; event: string | null; createdAt: string }[];
 }
 

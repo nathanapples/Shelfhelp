@@ -12,7 +12,18 @@ export const ISSUE_KINDS: Record<string, string> = {
   wrong: "Wrong book or edition",
   metadata: "Wrong details or cover",
   other: "Something else",
+  // Opened by Shelfhelp itself, see syncRequestIssues.
+  request: "Request failed",
 };
+
+/** Who is looking. Requests are private to the people who asked, so issues about them are too (admins see all). */
+export interface IssueViewer {
+  id: number;
+  admin: boolean;
+}
+
+/** The user id for what Shelfhelp writes itself. */
+const SYSTEM = 0;
 
 export type IssueStatus = "open" | "resolved";
 
@@ -36,8 +47,24 @@ interface IssueRow {
 const name = (id: number | null) =>
   id === null
     ? null
+    : id === SYSTEM
+    ? "Shelfhelp"
     : ((db.prepare("SELECT COALESCE(display_name, username, email, 'Someone') AS n FROM users WHERE id = ?").get(id) as { n: string } | undefined)?.n ??
       "Someone");
+
+/** Everyone who asked for a book, in either format. */
+function bookRequesters(hcBookId: number): string[] {
+  const rows = db
+    .prepare(
+      `SELECT DISTINCT ru.user_id AS id FROM request_users ru JOIN requests r ON r.id = ru.request_id
+       WHERE r.hc_book_id = ? ORDER BY ru.created_at`,
+    )
+    .all(hcBookId) as { id: number }[];
+  return rows.map((r) => name(r.id)!);
+}
+
+const VISIBLE = `(kind != 'request' OR hc_book_id IN
+  (SELECT r.hc_book_id FROM requests r JOIN request_users ru ON ru.request_id = r.id WHERE ru.user_id = ?))`;
 
 function issueView(r: IssueRow) {
   const stats = db.prepare("SELECT COUNT(*) AS n, MAX(created_at) AS last FROM issue_comments WHERE issue_id = ? AND event IS NULL").get(r.id) as {
@@ -66,6 +93,7 @@ function issueView(r: IssueRow) {
     comments: stats.n,
     lastCommentAt: stats.last,
     summary: first?.body ?? "",
+    requestedBy: r.kind === "request" ? bookRequesters(r.hc_book_id) : [],
   };
 }
 
@@ -75,12 +103,20 @@ function get(id: number): IssueRow {
   return r;
 }
 
-export function listIssues(status: "open" | "resolved" | "all" = "open", hcBookId?: number) {
+export function canSeeIssue(id: number, viewer: IssueViewer) {
+  return viewer.admin || !!db.prepare(`SELECT 1 FROM issues WHERE id = ? AND ${VISIBLE}`).get(id, viewer.id);
+}
+
+export function listIssues(status: "open" | "resolved" | "all" = "open", viewer: IssueViewer, hcBookId?: number) {
   const where: string[] = [];
   const args: (string | number)[] = [];
   if (status !== "all") {
     where.push("status = ?");
     args.push(status);
+  }
+  if (!viewer.admin) {
+    where.push(VISIBLE);
+    args.push(viewer.id);
   }
   if (hcBookId) {
     where.push("hc_book_id = ?");
@@ -92,8 +128,10 @@ export function listIssues(status: "open" | "resolved" | "all" = "open", hcBookI
   return rows.map(issueView);
 }
 
-export function issueCounts() {
-  const rows = db.prepare("SELECT status, COUNT(*) AS n FROM issues GROUP BY status").all() as { status: IssueStatus; n: number }[];
+export function issueCounts(viewer: IssueViewer) {
+  const rows = db
+    .prepare(`SELECT status, COUNT(*) AS n FROM issues ${viewer.admin ? "" : `WHERE ${VISIBLE}`} GROUP BY status`)
+    .all(...(viewer.admin ? [] : [viewer.id])) as { status: IssueStatus; n: number }[];
   return { open: rows.find((r) => r.status === "open")?.n ?? 0, resolved: rows.find((r) => r.status === "resolved")?.n ?? 0 };
 }
 
@@ -126,7 +164,7 @@ export function issueDetail(id: number) {
 const clean = (body: string) => String(body ?? "").trim().slice(0, 5000);
 
 export async function createIssue(userId: number, hcBookId: number, kind: string, body: string) {
-  if (!(kind in ISSUE_KINDS)) kind = "other";
+  if (!(kind in ISSUE_KINDS) || kind === "request") kind = "other";
   const text = clean(body);
   if (!text) throw new Error("Say what's wrong.");
   const book = await hardcoverBook({ id: hcBookId });
@@ -180,4 +218,66 @@ export function setIssueStatus(id: number, userId: number, status: IssueStatus, 
 export function deleteIssue(id: number) {
   db.prepare("DELETE FROM issue_comments WHERE issue_id = ?").run(id);
   db.prepare("DELETE FROM issues WHERE id = ?").run(id);
+}
+
+interface FailedRow {
+  id: number;
+  hc_book_id: number;
+  format: string;
+  title: string;
+  authors: string | null;
+  slug: string | null;
+  cover_url: string | null;
+  message: string | null;
+}
+
+/**
+ * Keeps "Request failed" issues in step with requests: a failed request opens
+ * one for its book (or adds the reason to the open one), and it's resolved
+ * once the book's requests have gone through or were removed. Each failure is
+ * reported once, so an issue an admin resolves or deletes stays that way until
+ * the request is sent again and fails again.
+ */
+export function syncRequestIssues(skip: (message: string) => boolean = () => false) {
+  const failed = (
+    db.prepare("SELECT * FROM requests WHERE status = 'failed' AND failure_reported = 0 ORDER BY hc_book_id, format").all() as unknown as FailedRow[]
+  ).filter((r) => !skip(r.message ?? ""));
+  for (const bookId of new Set(failed.map((r) => r.hc_book_id))) {
+    const rows = failed.filter((r) => r.hc_book_id === bookId);
+    const line = (r: FailedRow) => `${r.format === "ebook" ? "Ebook" : "Audiobook"}: ${r.message || "No reason given."}`;
+    const open = db.prepare("SELECT id FROM issues WHERE hc_book_id = ? AND kind = 'request' AND status = 'open' ORDER BY id DESC LIMIT 1").get(bookId) as
+      | { id: number }
+      | undefined;
+    let id = open?.id;
+    if (id === undefined) {
+      const b = rows[0];
+      id = Number(
+        db
+          .prepare("INSERT INTO issues (hc_book_id, title, authors, slug, cover_url, kind, created_by) VALUES (?, ?, ?, ?, ?, 'request', ?)")
+          .run(bookId, b.title, b.authors, b.slug, b.cover_url, SYSTEM).lastInsertRowid,
+      );
+    }
+    // Trying again and failing for the same reason isn't news.
+    const said = (db.prepare("SELECT body FROM issue_comments WHERE issue_id = ? AND user_id = ? AND event IS NULL ORDER BY id").all(id, SYSTEM) as { body: string }[])
+      .flatMap((c) => c.body.split("\n"));
+    const lastFor = (r: FailedRow) => said.filter((l) => l.startsWith(line({ ...r, message: " " }).trimEnd())).at(-1);
+    const news = rows.map((r) => ({ r, text: line(r).replace(/\s*\n\s*/g, " ") })).filter(({ r, text }) => lastFor(r) !== text);
+    if (news.length) {
+      db.prepare("INSERT INTO issue_comments (issue_id, user_id, body) VALUES (?, ?, ?)").run(id, SYSTEM, news.map((n) => n.text).join("\n"));
+      db.prepare("UPDATE issues SET updated_at = datetime('now') WHERE id = ?").run(id);
+    }
+    for (const r of rows) db.prepare("UPDATE requests SET issue_id = ?, failure_reported = 1 WHERE id = ?").run(id, r.id);
+  }
+  const linked = db.prepare("SELECT DISTINCT issue_id AS id FROM requests WHERE issue_id IS NOT NULL").all() as { id: number }[];
+  for (const { id } of linked) resolveRequestIssue(id);
+}
+
+/** Resolves a "Request failed" issue when none of its requests are failed or still waiting. */
+export function resolveRequestIssue(id: number) {
+  const left = db.prepare("SELECT COUNT(*) AS n FROM requests WHERE issue_id = ? AND status IN ('failed', 'pending')").get(id) as { n: number };
+  const issue = db.prepare("SELECT status FROM issues WHERE id = ?").get(id) as { status: IssueStatus } | undefined;
+  if (left.n && issue?.status === "open") return;
+  // From here on it's up to people: reopening it by hand isn't undone.
+  db.prepare("UPDATE requests SET issue_id = NULL WHERE issue_id = ?").run(id);
+  if (issue?.status === "open") setIssueStatus(id, SYSTEM, "resolved");
 }

@@ -459,6 +459,11 @@ const migrations: string[] = [
   -- Requests made while Shelfhelp couldn't connect to Chaptarr: since when they wait to be sent.
   ALTER TABLE requests ADD COLUMN connection_wait_since TEXT;
   `,
+  `
+  -- Failed requests open an issue: which one, and whether the current failure is on it already.
+  ALTER TABLE requests ADD COLUMN issue_id INTEGER;
+  ALTER TABLE requests ADD COLUMN failure_reported INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 db.exec("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)");

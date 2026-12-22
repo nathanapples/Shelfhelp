@@ -2,6 +2,15 @@
 
 Versions follow [semantic versioning](https://semver.org/). Raising the version in package.json releases it: the build publishes the image, then tags the commit and creates a GitHub release from this file. Each release is a git tag (`v0.2.0`) and a container image tag (`ghcr.io/nathanapples/shelfhelp:0.2.0`, plus `:0.2` for the latest patch of that minor). `:latest` follows `main`.
 
+## 0.40.0 (2026-12-22)
+
+Failed requests show up on the Issues page.
+
+- "Request failed" is a new type of issue. Shelfhelp opens one by itself when a request fails, with the reason and who asked, and it counts in the menu like any other issue. Requests that had already failed get one too.
+- The issue has a Retry request button, and is resolved by itself once the request goes through or is removed.
+- Only admins and the people who asked for the book see these issues.
+- Requests that are just waiting for the connection to Chaptarr don't open an issue; they're sent when it's back.
+
 ## 0.39.0 (2026-12-22)
 
 Requests survive a lost connection to Chaptarr.

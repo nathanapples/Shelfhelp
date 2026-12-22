@@ -480,7 +480,9 @@ function BookIssues({ book, admin }: { book: RequestableBook; admin: boolean }) 
       .then((d) => setIssues(d.issues))
       .catch(() => setIssues([]));
   };
-  useEffect(load, [book.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Again when a request's status changes: one that just failed has an issue now.
+  const statuses = Object.values(book.requests ?? {}).map((r) => r?.status).join();
+  useEffect(load, [book.id, statuses]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="mt-5">
       <div className="flex items-center justify-between gap-2">

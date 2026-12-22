@@ -40,7 +40,7 @@ export default function IssuesPage({ status }: { status: Status }) {
       {error && <ErrorBlock message={error} />}
       {data && data.issues.length === 0 && (
         <Empty icon={<ExclamationTriangleIcon className="h-16 w-16" />} title={view === "open" ? "No open issues" : "Nothing here"}>
-          To report a problem with a book, open it and choose Report an issue.
+          To report a problem with a book, open it and choose Report an issue. Requests that fail show up here by themselves.
         </Empty>
       )}
       <ul className="max-w-4xl space-y-3">
@@ -54,10 +54,10 @@ export default function IssuesPage({ status }: { status: Status }) {
                   <IssueStatusBadge status={i.status} />
                   <span className="badge badge-dark">{i.kindLabel}</span>
                 </div>
-                <p className="mt-1 line-clamp-2 text-sm text-gray-300">{i.summary}</p>
+                <p className="mt-1 line-clamp-2 whitespace-pre-line break-words text-sm text-gray-300">{i.summary}</p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 text-xs text-gray-500">
                   <span>
-                    Reported by {i.createdBy} {timeAgo(utc(i.createdAt))}
+                    {i.kind === "request" ? (i.requestedBy.length ? `Requested by ${i.requestedBy.join(", ")}, failed` : "Failed") : `Reported by ${i.createdBy}`} {timeAgo(utc(i.createdAt))}
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <ChatBubbleLeftRightIcon className="h-3.5 w-3.5" /> {i.comments}
