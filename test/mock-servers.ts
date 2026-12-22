@@ -748,6 +748,7 @@ http
 // Chaptarr. Shapes follow Chaptarr's v1 API: one row per format, provider ids
 // like hc:101, 201 on add, 202 while a new author imports, 409 when ambiguous.
 const CHAPTARR_KEY = "chaptarr-key";
+let cRefuse = false;
 // Books whose metadata Chaptarr's metadata server is "still preparing": lookup by id answers 503.
 const cNotReady = new Set<number>();
 interface CRow {
@@ -851,6 +852,15 @@ http
         res.writeHead(code, { "Content-Type": "application/json" });
         res.end(body === undefined ? "" : JSON.stringify(body));
       };
+      // Test hook: refuse everything the way Chaptarr's Allowed Hosts does, until cleared.
+      if (req.url === "/test/refuse" && req.method === "POST") {
+        cRefuse = !JSON.parse(raw || "{}").clear;
+        return send(200, { ok: true });
+      }
+      if (cRefuse && !req.url?.startsWith("/test/")) {
+        res.writeHead(400, { "Content-Type": "text/html" });
+        return res.end('<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01//EN""http://www.w3.org/TR/html4/strict.dtd"><HTML><HEAD><TITLE>Bad Request</TITLE></HEAD><BODY><h2>Bad Request - Invalid Hostname</h2><hr><p>HTTP Error 400. The request hostname is invalid.</p></BODY></HTML>');
+      }
       if (req.headers["x-api-key"] !== CHAPTARR_KEY) return send(401, { error: "Unauthorized" });
       const url = new URL(req.url ?? "/", "http://x");
       const p = url.pathname;

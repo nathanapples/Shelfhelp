@@ -9,6 +9,7 @@
 import { config } from "./config.js";
 import { getSettings, type Settings } from "./settings.js";
 import { isbnForms } from "./normalize.js";
+import { log } from "./activity.js";
 
 export type Format = "audiobook" | "ebook";
 
@@ -20,6 +21,41 @@ export class ChaptarrError extends Error {
   ) {
     super(message);
   }
+}
+
+/** Chaptarr couldn't be reached, or something refused Shelfhelp before Chaptarr's API could answer. */
+export class ChaptarrConnectionError extends ChaptarrError {
+  constructor(
+    message: string,
+    status: number,
+    public timedOut = false,
+  ) {
+    super(message, status);
+  }
+}
+
+let problem: { message: string; since: string; url: string; key: string } | null = null;
+
+/** Why Shelfhelp can't use the Chaptarr in Settings right now, or null when it last answered fine. */
+export function chaptarrProblem(s: Settings = getSettings()): { message: string; since: string } | null {
+  // A problem with an address or key that has since been changed says nothing about the new one.
+  if (!problem || problem.url !== s.chaptarrUrl.replace(/\/+$/, "") || problem.key !== s.chaptarrApiKey) return null;
+  return { message: problem.message, since: problem.since };
+}
+
+/** What a web page (not Chaptarr's API) in an answer means, or null when the answer isn't a web page. */
+export function pageProblem(text: string, status: number, url: string): string | null {
+  if (!/^\s*<(!doctype|html)/i.test(text)) return null;
+  if (/invalid hostname/i.test(text)) {
+    let host = url;
+    try {
+      host = new URL(url).hostname;
+    } catch {
+      /* keep the address as typed */
+    }
+    return `Chaptarr doesn't accept the address Shelfhelp uses for it (${host}). In Chaptarr, open Settings, General, add ${host} to Allowed Hosts, save, and restart Chaptarr.`;
+  }
+  return `${url} answered with a web page instead of Chaptarr's API (HTTP ${status}). Check the Chaptarr address in Settings, and any proxy or sign-in page in front of it.`;
 }
 
 export interface MediaSettings {
@@ -154,15 +190,51 @@ export function errorText(body: unknown, status: number): string {
 export class Chaptarr {
   readonly url: string;
   readonly key: string;
+  /** Uses the saved address and key, so what happens says whether requests work. */
+  private readonly saved: boolean;
 
   constructor(url?: string, key?: string, s: Settings = getSettings()) {
     this.url = (url ?? s.chaptarrUrl).replace(/\/+$/, "");
     this.key = key ?? s.chaptarrApiKey;
+    this.saved = url === undefined && key === undefined;
     if (!this.url || !this.key) throw new Error("Chaptarr isn't set up yet. Add its address and API key in Settings.");
   }
 
   async request<T>(method: string, path: string, body?: unknown, timeoutMs = 60_000): Promise<{ status: number; data: T }> {
+    try {
+      const answer = await this.send<T>(method, path, body, timeoutMs);
+      if (this.saved && problem) {
+        if (problem.url === this.url && problem.key === this.key) log("info", "Chaptarr is answering again");
+        problem = null;
+      }
+      return answer;
+    } catch (err) {
+      // One slow answer doesn't mean Chaptarr is down; check() decides that with a quick question.
+      if (this.saved && err instanceof ChaptarrConnectionError && !err.timedOut) this.setProblem(err.message);
+      throw err;
+    }
+  }
+
+  private setProblem(message: string) {
+    const same = problem && problem.url === this.url && problem.key === this.key;
+    if (!same || problem!.message !== message) log("warn", `Can't connect to Chaptarr: ${message}`);
+    problem = { message, since: same ? problem!.since : new Date().toISOString(), url: this.url, key: this.key };
+  }
+
+  /** Whether Chaptarr answers Shelfhelp at all right now. Keeps chaptarrProblem() current. */
+  async check(): Promise<boolean> {
+    try {
+      await this.request("GET", "/api/v1/system/status", undefined, 15_000);
+      return true;
+    } catch (err) {
+      if (this.saved) this.setProblem((err as Error).message);
+      return false;
+    }
+  }
+
+  private async send<T>(method: string, path: string, body: unknown, timeoutMs: number): Promise<{ status: number; data: T }> {
     let res: Response;
+    let text: string;
     try {
       res = await fetch(`${this.url}${path}`, {
         method,
@@ -175,19 +247,25 @@ export class Chaptarr {
         body: body !== undefined ? JSON.stringify(body) : undefined,
         signal: AbortSignal.timeout(timeoutMs),
       });
+      text = await res.text();
     } catch (err) {
       const e = err as Error & { cause?: { code?: string; message?: string } };
       const why = e.name === "TimeoutError" ? "it took too long to answer" : (e.cause?.code ?? e.cause?.message ?? e.message);
-      throw new ChaptarrError(`Couldn't reach Chaptarr at ${this.url} (${why}).`, 0);
+      throw new ChaptarrConnectionError(`Couldn't reach Chaptarr at ${this.url} (${why}).`, 0, e.name === "TimeoutError");
     }
-    const text = await res.text();
     let data: unknown = text;
     try {
       data = text ? JSON.parse(text) : null;
     } catch {
       /* plain text */
     }
-    if (res.status === 401) throw new ChaptarrError("Chaptarr rejected the API key.", 401, data);
+    if (res.status === 401) throw new ChaptarrConnectionError("Chaptarr rejected the API key.", 401);
+    const page = pageProblem(text, res.status, this.url);
+    if (page) throw new ChaptarrConnectionError(page, res.status);
+    // A proxy in front of Chaptarr saying Chaptarr is down. Chaptarr's own errors are JSON.
+    if ([502, 503, 504].includes(res.status) && (data === null || typeof data === "string")) {
+      throw new ChaptarrConnectionError(`${this.url} answered ${res.status}, so Chaptarr looks to be down.`, res.status);
+    }
     return { status: res.status, data: data as T };
   }
 

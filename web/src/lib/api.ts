@@ -174,6 +174,8 @@ export interface BookRequest {
   /** The exact Hardcover edition asked for, if any. */
   editionId?: number | null;
   edition?: string | null;
+  /** Saved while Chaptarr couldn't be reached; sent when it's back. */
+  waitingForConnection?: boolean;
 }
 
 /** One edition of a book on Hardcover. */

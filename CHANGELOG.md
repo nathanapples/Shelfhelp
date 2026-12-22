@@ -2,6 +2,15 @@
 
 Versions follow [semantic versioning](https://semver.org/). Raising the version in package.json releases it: the build publishes the image, then tags the commit and creates a GitHub release from this file. Each release is a git tag (`v0.2.0`) and a container image tag (`ghcr.io/nathanapples/shelfhelp:0.2.0`, plus `:0.2` for the latest patch of that minor). `:latest` follows `main`.
 
+## 0.39.0 (2026-12-22)
+
+Requests survive a lost connection to Chaptarr.
+
+- When Shelfhelp can't connect to Chaptarr, a notice on every page says so. Admins also see why, in plain words: for example, that Shelfhelp's address is missing from Chaptarr's Allowed Hosts, instead of a raw web page.
+- Requests made while Chaptarr can't be reached are saved as "Waiting on Chaptarr" and sent by themselves once it answers. Shelfhelp checks every minute until it does.
+- Older requests that failed only because of the connection to Chaptarr are sent again too. Requests that failed for another reason stay failed.
+- Sending a failed request again keeps the reason it failed in Activity.
+
 ## 0.38.0 (2026-12-21)
 
 Ready for Hardcover's December API changes (automatic bans for clients that keep going after a rate limit, and lower daily limits).

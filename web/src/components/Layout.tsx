@@ -15,7 +15,7 @@ import {
   RectangleStackIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
-import { api, isAdmin, type Status } from "../lib/api";
+import { api, isAdmin, timeAgo, type Status } from "../lib/api";
 import { jobStarted, useApi, useBackToClose, useJobs } from "../lib/hooks";
 import { Spinner } from "./ui";
 import { useToast } from "./toast";
@@ -105,6 +105,34 @@ function NavItems({
         );
       })}
     </nav>
+  );
+}
+
+/** Shown on every page while Shelfhelp can't connect to Chaptarr. Goes away by itself. */
+function ChaptarrNotice({ admin }: { admin: boolean }) {
+  const { data } = useApi<{ problem: { since: string; message: string | null } | null }>("/requests/connection", { poll: 15000 });
+  const p = data?.problem;
+  if (!p) return null;
+  return (
+    <div role="alert" className="mb-6 mt-2 flex gap-3 rounded-lg bg-red-900/30 p-4 text-sm text-red-100 ring-1 ring-red-800">
+      <ExclamationTriangleIcon className="h-5 w-5 flex-shrink-0 text-red-300" />
+      <div className="min-w-0 break-words">
+        <p className="font-semibold text-white">Shelfhelp can't connect to Chaptarr</p>
+        {p.message && <p className="mt-1">{p.message}</p>}
+        <p className="mt-1 text-red-200">
+          New requests are saved and will be sent when Chaptarr is back.
+          {admin && (
+            <>
+              {" "}
+              Started {timeAgo(p.since)}.{" "}
+              <NavLink to="/settings?tab=chaptarr" className="font-semibold underline">
+                Chaptarr settings
+              </NavLink>
+            </>
+          )}
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -258,6 +286,7 @@ export function Layout({ children, status }: { children: ReactNode; status: Stat
           )}
         </header>
         <main className="relative flex-1 px-4 pb-16 sm:px-6 lg:px-8" style={{ paddingBottom: "max(4rem, env(safe-area-inset-bottom))" }}>
+          {showRequests && <ChaptarrNotice admin={admin} />}
           {children}
         </main>
       </div>

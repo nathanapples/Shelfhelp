@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowPathIcon, ArrowTopRightOnSquareIcon, InboxArrowDownIcon, TrashIcon } from "@heroicons/react/24/outline";
-import { api, isAdmin, timeAgo, type BookRequest, type RequestStatus, type SearchHit, type Status } from "../lib/api";
+import { api, isAdmin, timeAgo, type BookRequest, type RequestOutcome, type RequestStatus, type SearchHit, type Status } from "../lib/api";
 import { useApi, useStoredState } from "../lib/hooks";
 import { RequestBadge, RequestModal, formatLabel } from "../components/Request";
 import { Cover, Empty, ErrorBlock, LoadingBlock, PageTitle, Spinner } from "../components/ui";
@@ -20,8 +20,13 @@ function RequestRow({ r, onChanged, onOpen, showWho }: { r: BookRequest; onChang
   const retry = async () => {
     setBusy("retry");
     try {
-      const res = await api<{ outcomes: { status: RequestStatus; message: string }[] }>(`/requests/${r.id}/retry`, { method: "POST" });
+      const res = await api<{ outcomes: RequestOutcome[] }>(`/requests/${r.id}/retry`, { method: "POST" });
       const o = res.outcomes[0];
+      if (o?.request.waitingForConnection) {
+        toast(`Can't connect to Chaptarr right now. ${r.title} will be sent when it's back.`, "info");
+        onChanged();
+        return;
+      }
       toast(o?.status === "failed" ? `Still failing: ${o.message}` : `Requested ${r.title} again`, o?.status === "failed" ? "error" : "success");
       onChanged();
     } catch (e) {

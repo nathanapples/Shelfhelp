@@ -32,7 +32,7 @@ import { decide, getList, hardcoverUrl, isRunning, pushCollection, rematch, runn
 import { recentActivity, log } from "./lib/activity.js";
 import { reschedule } from "./lib/scheduler.js";
 import { jobsView } from "./lib/progress.js";
-import { Chaptarr, chooseFor, localOf, type Format } from "./lib/chaptarr.js";
+import { Chaptarr, chaptarrProblem, chooseFor, localOf, type Format } from "./lib/chaptarr.js";
 import { BUILTINS, PAGE, PERSONAL, hasHardcover, isTagRange, defaultRows, loadFeaturedPrompt, discoverRow, tagRows, tagsFor, allTags, listRow, searchLists, addDefaultListRow, backfillDefaultListRows, parseTagRef, tagSource, resetRows, rowInfo, rowInfoFor, rowsFor, saveRows } from "./lib/discover.js";
 import { applyDecision, editionChoices, forgetRejection, linkLibrary, linkView, pickEdition, similarInLibrary, unlinkItem } from "./lib/linking.js";
 import { ISSUE_KINDS, addComment, createIssue, deleteIssue, issueCounts, issueDetail, listIssues, setIssueStatus } from "./lib/issues.js";
@@ -716,6 +716,8 @@ export async function routes(app: FastifyInstance) {
       }
     }
     reschedule();
+    // A new address or key: check it now, and send requests that were waiting for the connection.
+    if (patch.chaptarrUrl !== undefined || patch.chaptarrApiKey !== undefined || patch.requestsEnabled) refreshRequests(0).catch(() => {});
     if (["absLibraries"].some((k) => k in patch)) {
       syncReading("settings changed").catch(() => {});
     }
@@ -1477,6 +1479,13 @@ export async function routes(app: FastifyInstance) {
     const c = requestCounts(isAdmin(req) ? undefined : req.viewer.user.id);
     const openRequests = (c.pending ?? 0) + (c.requested ?? 0) + (c.downloading ?? 0) + (c.downloaded ?? 0);
     return { ...Object.fromEntries(r.map((x) => [x.status, x.n])), requests: openRequests, issues: issueCounts().open };
+  });
+
+  /** The notice shown while Shelfhelp can't connect to Chaptarr. Only admins see why. */
+  app.get("/api/requests/connection", async (req) => {
+    const s = getSettings();
+    const p = s.requestsEnabled && isConfigured().chaptarr ? chaptarrProblem(s) : null;
+    return { problem: p && { since: p.since, message: isAdmin(req) ? p.message : null } };
   });
 
   app.post<{ Body: { hcBookId: number; libraryId: string; action: "match" | "ignore" | "missing" | "reset"; absItemId?: string } }>(

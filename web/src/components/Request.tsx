@@ -196,6 +196,7 @@ export function RequestControls({
       setOutcomes(r.outcomes);
       const failed = r.outcomes.filter((o) => o.status === "failed");
       if (failed.length) toast(`Request failed: ${failed[0].message}`, "error");
+      else if (r.outcomes.some((o) => o.request.waitingForConnection)) toast(`Saved ${book.title}. It will be sent when Chaptarr is back.`, "info");
       else toast(`Requested ${book.title}`);
       onDone?.(r.outcomes);
     } catch (e) {

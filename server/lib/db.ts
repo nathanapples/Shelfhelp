@@ -455,6 +455,10 @@ const migrations: string[] = [
   -- ISBNs are now also looked up in their other form (ISBN-10 or ISBN-13): ask Hardcover about them again.
   DELETE FROM id_lookups WHERE key LIKE 'isbn:%';
   `,
+  `
+  -- Requests made while Shelfhelp couldn't connect to Chaptarr: since when they wait to be sent.
+  ALTER TABLE requests ADD COLUMN connection_wait_since TEXT;
+  `,
 ];
 
 db.exec("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)");

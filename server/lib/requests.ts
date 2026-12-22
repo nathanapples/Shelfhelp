@@ -1,7 +1,7 @@
 /** Book requests sent to Chaptarr, and keeping their status current. */
 import { db, json } from "./db.js";
 import { getSettings, type RequestFormat } from "./settings.js";
-import { Chaptarr, ChaptarrError, addBody, chooseFor, errorText, findEdition, localOf, formatLabel, type ChaptarrBook, type Format } from "./chaptarr.js";
+import { Chaptarr, ChaptarrConnectionError, ChaptarrError, addBody, chooseFor, errorText, findEdition, localOf, formatLabel, chaptarrProblem, type ChaptarrBook, type Format, type Profile, type RootFolder } from "./chaptarr.js";
 import { hardcover, asinMappings, authorsOf, bookEditions, editionAsins, type HcEdition } from "./hardcover.js";
 import { log } from "./activity.js";
 import { Abs } from "./abs.js";
@@ -33,12 +33,18 @@ export interface RequestRow {
   edition_label: string | null;
   metadata_wait_since: string | null;
   retry_at: string | null;
+  connection_wait_since: string | null;
 }
 
 /** Chaptarr's answer when its metadata server hasn't finished preparing a book or author yet. */
 const NOT_READY = /not ready|being prepared/i;
 const METADATA_RETRY_MS = 12 * 3600_000;
 const METADATA_GIVE_UP_MS = 7 * 24 * 3600_000;
+
+/** Failures saved before 0.39.0 that were only about the connection to Chaptarr, not about the book. */
+const CONNECTION_FAILURE = /^(Couldn't reach Chaptarr at |Chaptarr rejected the API key|Chaptarr answered 50[234]\.|\s*<(!doctype|html))/i;
+const WAITING_FOR_CONNECTION = "Shelfhelp can't connect to Chaptarr right now. This request is saved and will be sent when Chaptarr is back.";
+const SLOW_RETRY_MS = 3600_000;
 
 export interface HcSummary {
   id: number;
@@ -79,6 +85,7 @@ export function requestView(r: RequestRow) {
     checkedAt: r.checked_at,
     editionId: r.edition_id ?? null,
     edition: r.edition_label ?? null,
+    waitingForConnection: !!r.connection_wait_since,
   };
 }
 
@@ -255,6 +262,7 @@ function save(hcBook: HcSummary, format: Format, patch: Partial<RequestRow>, by 
     progress: null,
     metadata_wait_since: null,
     retry_at: null,
+    connection_wait_since: null,
     ...patch,
   });
 }
@@ -304,7 +312,6 @@ export async function requestBook(
   const c = new Chaptarr(undefined, undefined, s);
   const hcBook = await hardcoverBook({ id: hcBookId });
   if (!hcBook) throw new Error(`Hardcover has no book ${hcBookId}.`);
-  const [roots, quality, metadata] = await Promise.all([c.rootFolders(), c.qualityProfiles(), c.metadataProfiles()]);
   // The exact editions asked for, checked against Hardcover.
   const picked: Partial<Record<Format, HcEdition>> = {};
   if (Object.values(editionIds).some(Boolean)) {
@@ -318,19 +325,43 @@ export async function requestBook(
     }
   }
   const out: RequestOutcome[] = [];
+  // When Chaptarr can't be reached, each request is still saved, and sent once it's back.
+  let offline: ChaptarrConnectionError | null = null;
+  const [roots, quality, metadata] = await Promise.all([c.rootFolders(), c.qualityProfiles(), c.metadataProfiles()]).catch((err) => {
+    if (!(err instanceof ChaptarrConnectionError)) throw err;
+    offline = err;
+    return [[], [], []] as [RootFolder[], Profile[], Profile[]];
+  });
   // New authors get the requester's tag as they're added; existing ones are
   // tagged by tagInChaptarr below.
   let tagIds: number[] = [];
   const label = s.chaptarrTagRequests ? requesterLabel(userId) : null;
-  if (label) tagIds = await c.ensureTag(label).then((id) => [id]).catch(() => []);
+  if (label && !offline) tagIds = await c.ensureTag(label).then((id) => [id]).catch(() => []);
   for (const f of formatsFor(format)) {
     let row: RequestRow;
     const edition = picked[f] ?? null;
     try {
+      if (offline) throw offline;
       row = await requestOne(c, hcBook, f, chooseFor(f, s, roots, quality, metadata), s.requestSearchNow, by, tagIds, edition);
     } catch (err) {
       const message = (err as Error).message;
-      if (NOT_READY.test(message)) {
+      if (err instanceof ChaptarrConnectionError) {
+        const before = db.prepare("SELECT metadata_wait_since, connection_wait_since FROM requests WHERE hc_book_id = ? AND format = ?").get(hcBookId, f) as
+          | { metadata_wait_since: string | null; connection_wait_since: string | null }
+          | undefined;
+        row = save(
+          hcBook,
+          f,
+          {
+            status: "pending",
+            message: WAITING_FOR_CONNECTION,
+            metadata_wait_since: before?.metadata_wait_since ?? null,
+            connection_wait_since: before?.connection_wait_since ?? new Date().toISOString(),
+            ...editionPatch(edition),
+          },
+          by,
+        );
+      } else if (NOT_READY.test(message)) {
         // Chaptarr's metadata server is still preparing the book: wait and try again, don't fail.
         const before = db.prepare("SELECT metadata_wait_since FROM requests WHERE hc_book_id = ? AND format = ?").get(hcBookId, f) as
           | { metadata_wait_since: string | null }
@@ -464,6 +495,8 @@ export async function retryRequest(id: number, userId: number) {
   const r = db.prepare("SELECT * FROM requests WHERE id = ?").get(id) as unknown as RequestRow | undefined;
   if (!r) throw new Error("That request is gone.");
   const first = db.prepare("SELECT user_id FROM request_users WHERE request_id = ? ORDER BY created_at, rowid LIMIT 1").get(id) as { user_id: number } | undefined;
+  // Sending again replaces the reason it failed, so keep that in Activity.
+  if (r.status === "failed" && r.message) log("info", `Sending ${r.title} (${r.format}) to Chaptarr again. Last time it failed with: ${r.message}`);
   const owner = first?.user_id ?? (Number(r.requested_by) || userId);
   const out = await requestBook(r.hc_book_id, r.format, owner, r.edition_id ? { [r.format]: r.edition_id } : {});
   db.prepare("UPDATE requests SET requested_at = ? WHERE id = ?").run(r.requested_at, id);
@@ -494,6 +527,36 @@ async function retryWaiting(r: RequestRow) {
   }
 }
 
+/** Sends the requests that were waiting for the connection to Chaptarr, now that it answers. */
+async function sendWaiting() {
+  // Requests that failed over the connection before Shelfhelp kept them waiting.
+  const failed = db.prepare("SELECT * FROM requests WHERE status = 'failed'").all() as unknown as RequestRow[];
+  for (const r of failed) {
+    if (!r.message || !CONNECTION_FAILURE.test(r.message)) continue;
+    const why = /^\s*</.test(r.message) ? (/invalid hostname/i.test(r.message) ? "Chaptarr refused the address Shelfhelp uses (Invalid Hostname)." : "Chaptarr's address answered with a web page.") : r.message;
+    log("info", `${r.title} (${r.format}) failed earlier because of the connection to Chaptarr, so it's being sent again. It had failed with: ${why}`);
+    update(r.id, { status: "pending", message: WAITING_FOR_CONNECTION, connection_wait_since: new Date().toISOString(), retry_at: null });
+  }
+  const waiting = db
+    .prepare("SELECT * FROM requests WHERE status = 'pending' AND connection_wait_since IS NOT NULL AND (retry_at IS NULL OR retry_at <= ?) ORDER BY requested_at")
+    .all(new Date().toISOString()) as unknown as RequestRow[];
+  for (const r of waiting) {
+    // Someone may have removed it, or sent it again, while the ones before it were being sent.
+    if (!db.prepare("SELECT 1 FROM requests WHERE id = ? AND connection_wait_since IS NOT NULL").get(r.id)) continue;
+    try {
+      const o = (await retryRequest(r.id, 0)).find((x) => x.request.id === r.id);
+      if (!o?.request.waitingForConnection) continue;
+      // Chaptarr went away again: the rest wait for the next check.
+      if (chaptarrProblem()) return;
+      // It answers, but was too slow for this book: leave it a while.
+      update(r.id, { retry_at: new Date(Date.now() + SLOW_RETRY_MS).toISOString() });
+    } catch (err) {
+      update(r.id, { retry_at: new Date(Date.now() + SLOW_RETRY_MS).toISOString() });
+      log("warn", `Sending ${r.title} to Chaptarr failed: ${(err as Error).message} Shelfhelp will try again in an hour.`);
+    }
+  }
+}
+
 let refreshing: Promise<void> | null = null;
 let lastRefresh = 0;
 
@@ -511,20 +574,23 @@ export function refreshRequests(minAgeMs = 30_000): Promise<void> {
 }
 
 async function doRefresh() {
+  const settings = getSettings();
+  const connected = !!settings.chaptarrUrl && !!settings.chaptarrApiKey && (await new Chaptarr(undefined, undefined, settings).check());
+  if (connected && settings.requestsEnabled) await sendWaiting();
   const open = (db.prepare(`SELECT * FROM requests WHERE status IN (${OPEN.map(() => "?").join(",")})`).all(...OPEN) as unknown as RequestRow[]);
   if (!open.length) {
-    await tagInChaptarr();
+    if (connected) await tagInChaptarr();
     return;
   }
-  const s = getSettings();
+  const s = settings;
   const now = new Date().toISOString();
 
-  if (s.chaptarrUrl && s.chaptarrApiKey) {
+  if (connected) {
     const c = new Chaptarr(undefined, undefined, s);
     const queue = await c.queue().catch(() => [] as Awaited<ReturnType<Chaptarr["queue"]>>);
     const queued = new Map(queue.filter((q) => q.bookId).map((q) => [q.bookId!, q]));
     for (const r of open) {
-      if (r.status === "downloaded") continue;
+      if (r.status === "downloaded" || r.connection_wait_since) continue;
       try {
         let bookId = r.chaptarr_book_id;
         if (!bookId) {
@@ -580,13 +646,15 @@ async function doRefresh() {
           });
         }
       } catch (err) {
+        // The connection dropped: the notice in Shelfhelp says so, and the request keeps its last message.
+        if (err instanceof ChaptarrConnectionError) continue;
         update(r.id, { checked_at: now, message: `Couldn't check Chaptarr: ${(err as Error).message}` });
       }
     }
   }
 
   const arrived = await markAvailable(s.absUrl && s.absToken ? true : false);
-  await tagInChaptarr();
+  if (connected) await tagInChaptarr();
   // Collections made from requests pick up books as they arrive.
   if (arrived) {
     const { syncList } = await import("./sync.js");
@@ -743,20 +811,15 @@ export function requestSources() {
 
 let timer: NodeJS.Timeout | null = null;
 
-/** Checks open requests every few minutes while there are any. */
-export function startRequestWatcher(everyMs = 5 * 60_000) {
+/** Checks the connection to Chaptarr and open requests every few minutes, and every minute while Chaptarr can't be reached. */
+export function startRequestWatcher(everyMs = 60_000, normalEvery = 5) {
   if (timer) return;
   // Clean up and catch up shortly after starting.
   setTimeout(() => refreshRequests(0).catch(() => {}), 10_000).unref();
+  let ticks = 0;
   timer = setInterval(() => {
-    const open = db.prepare(`SELECT COUNT(*) AS n FROM requests WHERE status IN (${OPEN.map(() => "?").join(",")})`).get(...OPEN) as { n: number };
-    const chores = db
-      .prepare(
-        `SELECT COUNT(*) AS n FROM request_users ru JOIN requests r ON r.id = ru.request_id
-         WHERE ru.chaptarr_tagged_at IS NULL AND r.chaptarr_book_id IS NOT NULL AND r.status != 'failed'`,
-      )
-      .get() as { n: number };
-    if (open.n || chores.n) refreshRequests(0);
+    ticks++;
+    if (chaptarrProblem() || ticks % normalEvery === 0) refreshRequests(0);
   }, everyMs);
   timer.unref();
 }
